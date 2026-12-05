@@ -28,15 +28,18 @@ static CRGB leds[LED_MAX];
 // Normal look: 3 LEDs primary, 3 LEDs secondary, repeating. On a score the whole strip flashes primary / secondary,
 // 1 second each, for 10 seconds, then goes back to the normal look.
 static const uint32_t CELEBRATE_MS = 10000, CELEBRATE_STEP_MS = 1000;
-static bool celebrating = false; static uint32_t celebrateAt = 0;
+static volatile bool celebrating = false; static volatile uint32_t celebrateAt = 0;
 
+static SemaphoreHandle_t ledMu = nullptr;        // the strip is driven from its own task, and from the web task on a settings change
 static void renderLeds() {
+  if (ledMu) xSemaphoreTake(ledMu, portMAX_DELAY);
   FastLED.setBrightness(cfg.ledOn ? cfg.ledBright : 0);
   const CRGB a(cfg.ledR, cfg.ledG, cfg.ledB), b(cfg.ledR2, cfg.ledG2, cfg.ledB2);
   fill_solid(leds, LED_MAX, CRGB::Black);
   if (celebrating) fill_solid(leds, cfg.ledCount, ((millis() - celebrateAt) / CELEBRATE_STEP_MS) % 2 ? b : a);
   else for (int i = 0; i < cfg.ledCount && i < LED_MAX; i++) leds[i] = ((i / 3) % 2 == 0) ? a : b;
   FastLED.show();
+  if (ledMu) xSemaphoreGive(ledMu);
 }
 static void applyLeds() { renderLeds(); }
 
@@ -54,6 +57,9 @@ static void ledTick() {                          // every loop(): move to the ne
   }
   if (step != lastStep) { lastStep = step; renderLeds(); }
 }
+// The colours must keep changing while loop() is busy downloading (a live refresh can take 10+ seconds), so ledTick() runs
+// in its own task instead of inside loop().
+static void ledTask(void*) { for (;;) { if (webui::celebrateReq) { webui::celebrateReq = false; celebrate(); } ledTick(); vTaskDelay(pdMS_TO_TICKS(50)); } }
 
 static const char* BASE = "https://site.api.espn.com/apis/site/v2/sports/football/college-football";
 static espn::GameState cur;
@@ -565,7 +571,9 @@ void setup() {
   audio::begin(); nlogf("[audio] %s\n", audio::status());
   splash::start();                               // pictures + small status text until the first real screen is ready
   FastLED.addLeds<WS2812B, LED_PIN, GRB>(leds, LED_MAX);
+  ledMu = xSemaphoreCreateMutex();
   applyLeds();                                   // "stadium lights" at the saved colour/brightness
+  xTaskCreatePinnedToCore(ledTask, "leds", 4096, nullptr, 1, nullptr, 0);
   connectOrSetup();
   webui::startServer();
   webui::startServices();                        // OTA + nd-display.local
@@ -590,8 +598,6 @@ void loop() {
     return;
   }
   applyPending();
-  if (webui::celebrateReq) { webui::celebrateReq = false; celebrate(); }
-  ledTick();
   { static uint32_t lastKeep = 0; if (millis() - lastKeep > 2000UL) { lastKeep = millis(); dnsKeep(); } }
   // Live: every 15 s. Failed fetch: retry in 30 s. Near kickoff: every 30 s. Otherwise every 10 min.
   // Around kickoff of the next game (5 min before until 4 h after the scheduled start) check every 30 s, so a game that
