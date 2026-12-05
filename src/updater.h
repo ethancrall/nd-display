@@ -19,9 +19,11 @@
 #include <Preferences.h>
 #include <esp_ota_ops.h>
 #include <esp_system.h>
+#include <esp_heap_caps.h>
 #include "version.h"
 #include "config.h"
 #include "logbuf.h"
+#include "netfix.h"
 
 namespace updater {
 
@@ -147,15 +149,34 @@ static void checkAndInstall() {
   if (!cfg.updateRepo[0]) { snprintf(status, sizeof status, "updates not configured"); return; }
   const String base = String("https://github.com/") + cfg.updateRepo + "/releases/latest/download/";
   char sha[65] = "", verTxt[24] = "";
-  {
+  bool gotVer = false;
+  for (int attempt = 1; attempt <= 3 && !gotVer; attempt++) {
+    // Look the name up first. A failed lookup, or an answer of 0.0.0.0 (seen on the Xfinity XB8 router), can never connect:
+    // switch to public DNS and try again, like the clock does.
+    IPAddress ip; bool dnsOk = WiFi.hostByName("github.com", ip) == 1 && ip.toString() != "0.0.0.0";
+    if (!dnsOk) {
+      nlogf("[update] github.com lookup bad (%s), using public DNS (try %d)\n", ip.toString().c_str(), attempt);
+      applyPublicDns(); delay(500);
+      dnsOk = WiFi.hostByName("github.com", ip) == 1 && ip.toString() != "0.0.0.0";
+    }
     WiFiClientSecure c; c.setInsecure();
     HTTPClient h; h.setFollowRedirects(HTTPC_FORCE_FOLLOW_REDIRECTS); h.setTimeout(15000);
     if (!h.begin(c, base + "version.txt")) { snprintf(status, sizeof status, "check failed (begin)"); return; }
     const int code = h.GET();
-    if (code != 200) { snprintf(status, sizeof status, "check failed: HTTP %d", code); nlogf("[update] %s\n", status); h.end(); return; }
+    if (code != 200) {
+      snprintf(status, sizeof status, "check failed: HTTP %d", code); nlogf("[update] %s\n", status);
+      char le[96] = ""; const int lerr = c.lastError(le, sizeof le);       // -1 means "could not connect": say why
+      nlogf("[update] dns github.com: %s %s | tls error %d %s | free heap %u, largest block %u\n", dnsOk ? "ok" : "FAILED",
+            ip.toString().c_str(), lerr, le, (unsigned)ESP.getFreeHeap(), (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
+      h.end();
+      if (code > 0 && code != 429 && code < 500) return;                  // a real HTTP answer (404...) will not change on retry
+      applyPublicDns(); delay(1500); continue;
+    }
     const String body = h.getString(); h.end();
     if (sscanf(body.c_str(), "%23s %64s", verTxt, sha) != 2 || strlen(sha) != 64) { snprintf(status, sizeof status, "check failed: bad version.txt"); return; }
+    gotVer = true;
   }
+  if (!gotVer) return;
   int remote[3], mine[3];
   if (!parseVer(verTxt, remote) || !parseVer(FW_VERSION, mine)) { snprintf(status, sizeof status, "check failed: bad version \"%.16s\"", verTxt); nlogf("[update] %s\n", status); return; }
   if (cmpVer(remote, mine) <= 0) { snprintf(status, sizeof status, "up to date (%s)", FW_VERSION); nlogf("[update] %s\n", status); return; }
