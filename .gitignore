@@ -1,0 +1,17 @@
+.pio/
+.vscode/
+dist/
+
+test/t
+test/t2
+
+src/secrets.h
+src/audio_clip.h
+src/splash_images.h
+splash/
+
+*.mp3
+*.wav
+*.m4a
+
+platformio_local.ini

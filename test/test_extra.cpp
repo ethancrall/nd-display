@@ -1,0 +1,126 @@
+#include <cstdio>
+#include <cstdlib>
+#include "espn_extra.h"
+using namespace espn;
+static int fails = 0;
+#define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n", __LINE__, #c); fails++; } } while (0)
+
+// local time helper in US Eastern
+static time_t et(int y, int mo, int d, int h, int mi) {
+  struct tm t = {}; t.tm_year = y - 1900; t.tm_mon = mo - 1; t.tm_mday = d; t.tm_hour = h; t.tm_min = mi; t.tm_isdst = -1;
+  return mktime(&t);
+}
+
+int main() {
+  setenv("TZ", "EST5EDT,M3.2.0,M11.1.0", 1); tzset();
+
+  // ---- how long to show a final (user's examples), US Eastern
+  CHECK(finalShowUntil(et(2026,11,28,15,0))  == et(2026,11,29,0,0));   // ends 3pm  -> midnight
+  CHECK(finalShowUntil(et(2026,11,28,19,0))  == et(2026,11,29,0,0));   // ends 7pm  -> midnight
+  CHECK(finalShowUntil(et(2026,11,28,21,0))  == et(2026,11,29,0,0));   // ends 9pm  -> midnight (exactly 3h)
+  CHECK(finalShowUntil(et(2026,11,28,21,30)) == et(2026,11,29,0,30));  // ends 9:30 -> 3h later wins
+  CHECK(finalShowUntil(et(2026,11,28,23,0))  == et(2026,11,29,2,0));   // ends 11pm -> 2am
+  // real wallclock from ESPN (SYR game): 2026-11-28T20:14:10Z = 3:14pm EST -> until midnight EST
+  time_t end = gameEndTime("2026-11-28T20:14:10Z", 0);
+  CHECK(end == parseIso("2026-11-28T20:14:10Z") && finalShowUntil(end) == et(2026,11,29,0,0));
+  // fallback: unknown finish = kickoff + 3h (kickoff noon -> "finish" 3pm -> midnight)
+  CHECK(gameEndTime(nullptr, et(2026,11,28,12,0)) == et(2026,11,28,15,0));
+  // DST change day still lands on a real midnight
+  CHECK(finalShowUntil(et(2026,11,1,18,0)) == et(2026,11,2,0,0));
+
+  // ---- dates
+  int y, m, d;
+  civilFromDays(week0Saturday(2025), y, m, d); CHECK(y == 2025 && m == 8 && d == 23);   // ESPN first game 2025
+  civilFromDays(week0Saturday(2026), y, m, d); CHECK(y == 2026 && m == 8 && d == 29);   // ESPN first game 2026
+  civilFromDays(week0Saturday(2027), y, m, d); CHECK(y == 2027 && m == 8 && d == 28);
+  char buf[24]; fmtCivil(week0Saturday(2027), buf, sizeof buf); CHECK(!strcmp(buf, "Sat, Aug 28"));
+  CHECK(week0Saturday(2027) - daysFromCivil(2026, 11, 29) == 272);
+
+  // ---- season window
+  time_t postEnd = parseIso("2027-01-28T07:59Z");
+  CHECK(seasonOngoing(11, daysFromCivil(2026,11,29), 2026, 0, 0));
+  CHECK(seasonOngoing(12, daysFromCivil(2026,12,20), 2026, 0, 0));
+  CHECK(seasonOngoing(1, daysFromCivil(2027,1,27), 2027, parseIso("2027-01-27T12:00Z"), postEnd));
+  CHECK(seasonOngoing(2, daysFromCivil(2027,2,6), 2027, parseIso("2027-02-06T12:00Z"), postEnd));    // inside 10-day grace
+  CHECK(!seasonOngoing(2, daysFromCivil(2027,2,8), 2027, parseIso("2027-02-08T12:00Z"), postEnd));   // grace over -> countdown
+  // postseason that runs into February (ESPN end date Feb 9): still ongoing on Feb 5 and Feb 15, over by Feb 25
+  time_t feb9 = parseIso("2028-02-09T07:59Z");
+  CHECK(seasonOngoing(2, daysFromCivil(2028,2,5), 2028, parseIso("2028-02-05T12:00Z"), feb9));
+  CHECK(seasonOngoing(2, daysFromCivil(2028,2,15), 2028, parseIso("2028-02-15T12:00Z"), feb9));
+  CHECK(!seasonOngoing(2, daysFromCivil(2028,2,25), 2028, parseIso("2028-02-25T12:00Z"), feb9));
+  // ESPN caps the end at Feb 1 although the title game is Feb 8: grace still covers it
+  CHECK(seasonOngoing(2, daysFromCivil(2028,2,8), 2028, parseIso("2028-02-08T20:00Z"), parseIso("2028-02-01T07:59Z")));
+  // unknown end date: assume Jan 31, tolerate until Feb 15
+  CHECK(seasonOngoing(1, daysFromCivil(2027,1,31), 2027, 0, 0) && seasonOngoing(2, daysFromCivil(2027,2,15), 2027, 0, 0));
+  CHECK(!seasonOngoing(2, daysFromCivil(2027,2,16), 2027, 0, 0) && !seasonOngoing(3, daysFromCivil(2027,3,1), 2027, 0, 0));
+  CHECK(!seasonOngoing(7, daysFromCivil(2027,7,4), 2027, 0, 0));
+  CHECK(!seasonOngoing(8, daysFromCivil(2027,8,27), 2027, 0, 0) && seasonOngoing(8, daysFromCivil(2027,8,28), 2027, 0, 0));
+  JsonDocument d0;
+  deserializeJson(d0, R"({"types":{"items":[{"id":"1","endDate":"2026-08-22T06:59Z"},{"id":"2","startDate":"2026-08-22T07:00Z","endDate":"2026-12-13T07:59Z"},
+     {"id":"3","startDate":"2026-12-13T08:00Z","endDate":"2027-01-28T07:59Z"},{"id":"4","endDate":"2027-02-01T07:59Z"}]}})");
+  CHECK(parsePostseasonEnd(d0.as<JsonVariantConst>()) == postEnd);
+
+  // ---- AP poll + name map + CFP, using the verified ESPN shapes
+  JsonDocument d1;
+  deserializeJson(d1, R"({"latestSeason":{"year":2026},
+   "availableRankings":[{"id":"21","name":"Playoff Committee Rankings","seasonType":2,"shortName":"CFP Rankings","week":"13"},
+                        {"id":"1","name":"AP Top 25","seasonType":2,"week":"14"}],
+   "rankings":[
+   {"name":"AP Top 25","type":"ap","shortHeadline":"2026 AP Poll: Week 14","ranks":[
+     {"current":1,"team":{"id":"61","location":"Georgia","abbreviation":"UGA"}},
+     {"current":2,"team":{"id":"254","location":"Utah","abbreviation":"UTAH"}},
+     {"current":3,"team":{"id":"87","location":"Notre Dame","abbreviation":"ND"}},
+     {"current":11,"team":{"id":"9","location":"Eleventh"}}]},
+   {"name":"AFCA Coaches Poll","type":"usa","shortHeadline":"2026 AFCA Coaches Poll: Week 14","ranks":[
+     {"current":1,"team":{"id":"61","location":"Georgia"}},{"current":4,"team":{"id":"2390","location":"Miami"}}]}]})");
+  Rankings ap; NameMap names;
+  CHECK(parseAp(d1.as<JsonVariantConst>(), ap, &names));
+  CHECK(!strcmp(ap.label, "AP POLL") && !strcmp(ap.week, "WEEK 14") && ap.n == 3);
+  CHECK(!strcmp(ap.t[2].name, "Notre Dame") && !strcmp(ap.t[2].id, "87") && ap.t[3].rank == 0);
+  CHECK(names.find("2390") && !strcmp(names.find("2390"), "Miami"));       // name only present in the Coaches poll
+  int st = 0, wk = 0;
+  CHECK(findCfp(d1.as<JsonVariantConst>(), st, wk) && st == 2 && wk == 13);
+  JsonDocument d2;  // core CFP shape: team is a $ref
+  deserializeJson(d2, R"({"headline":"2026 NCAA Football Rankings - CFP Rankings Week 13","ranks":[
+    {"current":1,"team":{"$ref":"http://sports.core.api.espn.com/v2/sports/football/leagues/college-football/seasons/2026/teams/254?lang=en&region=us"}},
+    {"current":2,"team":{"$ref":"http://sports.core.api.espn.com/v2/sports/football/leagues/college-football/seasons/2026/teams/87?lang=en&region=us"}},
+    {"current":3,"team":{"$ref":"http://sports.core.api.espn.com/v2/sports/football/leagues/college-football/seasons/2026/teams/2390?lang=en&region=us"}},
+    {"current":4,"team":{"$ref":"http://sports.core.api.espn.com/v2/sports/football/leagues/college-football/seasons/2026/teams/777?lang=en&region=us"}}]})");
+  Rankings cfp;
+  CHECK(parseCfp(d2.as<JsonVariantConst>(), names, cfp));
+  CHECK(!strcmp(cfp.label, "CFP RANKINGS") && !strcmp(cfp.week, "WEEK 13") && cfp.n == 4);
+  CHECK(!strcmp(cfp.t[0].name, "Utah") && !strcmp(cfp.t[1].name, "Notre Dame") && !strcmp(cfp.t[2].name, "Miami"));
+  CHECK(!strcmp(cfp.t[3].id, "777") && cfp.t[3].name[0] == 0);            // unknown team -> blank, caller fetches it
+  // CFP not published yet -> not available
+  deserializeJson(d1, R"({"availableRankings":[{"id":"1","name":"AP Top 25","seasonType":2,"week":"3"}],"rankings":[]})");
+  CHECK(!findCfp(d1.as<JsonVariantConst>(), st, wk));
+
+  // ---- picks across regular + postseason lists
+  JsonDocument s1, s2; Picks P;
+  deserializeJson(s1, R"({"events":[{"id":"a","date":"2026-11-28T17:00Z","competitions":[{"competitors":[],"status":{"type":{"state":"post"}}}]}]})");
+  deserializeJson(s2, R"({"events":[{"id":"b","date":"2026-12-19T20:00Z","competitions":[{"competitors":[],"status":{"type":{"state":"pre"}}}]}]})");
+  pickAll(s1.as<JsonVariantConst>(), P); pickAll(s2.as<JsonVariantConst>(), P);
+  CHECK(!P.live.valid() && !strcmp(P.lastPost.eventId, "a") && !strcmp(P.nextPre.eventId, "b"));
+
+  // ---- off-season preview window + preseason poll detection
+  time_t opener = parseIso("2027-09-04T16:00Z");
+  CHECK(!inPreviewWindow(opener - 7*86400L - 1, opener));
+  CHECK(inPreviewWindow(opener - 7*86400L, opener));
+  CHECK(inPreviewWindow(opener - 60, opener));
+  CHECK(!inPreviewWindow(opener, opener));
+  CHECK(!inPreviewWindow(opener, 0));
+  CHECK(isPreseasonHeadline("2027 AP Poll: Preseason"));
+  CHECK(isPreseasonHeadline("AP Top 25"));
+  CHECK(!isPreseasonHeadline("2026 AP Poll: Week 16"));
+  CHECK(!isPreseasonHeadline("2026 AP Poll: Final"));
+  JsonDocument apj;
+  deserializeJson(apj, R"({"rankings":[{"type":"ap","shortHeadline":"2027 AP Poll: Preseason","ranks":[{"current":1,"team":{"id":"87","location":"Notre Dame"}}]}]})");
+  Rankings RP; CHECK(parseAp(apj.as<JsonVariantConst>(), RP) && RP.preseason && !strcmp(RP.week, "PRESEASON"));
+  deserializeJson(apj, R"({"rankings":[{"type":"ap","shortHeadline":"2026 AP Poll: Week 15","ranks":[{"current":1,"team":{"id":"87","location":"Notre Dame"}}]}]})");
+  CHECK(parseAp(apj.as<JsonVariantConst>(), RP) && !RP.preseason && !strcmp(RP.week, "WEEK 15"));
+  // empty next-season schedule -> no game
+  deserializeJson(s1, R"({"events":[]})"); Picks N; pickAll(s1.as<JsonVariantConst>(), N); CHECK(!N.nextPre.valid());
+
+  printf(fails ? "%d FAILED\n" : "extra tests passed\n", fails);
+  return fails;
+}
