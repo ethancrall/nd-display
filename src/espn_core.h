@@ -37,7 +37,12 @@ inline bool applyCoreSituation(JsonVariantConst j, GameState& g) {
   static const char* ord[] = {"", "1st", "2nd", "3rd", "4th"};
   if (down >= 1 && down <= 4) snprintf(g.downDist, sizeof g.downDist, "%s & %d", ord[down], dist);
   else g.downDist[0] = 0;
-  if (yl >= 0) snprintf(g.spot, sizeof g.spot, "%d", yl); else g.spot[0] = 0;
+  // Between plays (extra point, kickoff, timeout, commercial break) ESPN sends down = -1 and a leftover yardLine (seen live: 65
+  // after a PAT). That number means nothing, so the numeric spot is only used while a down is in progress.
+  // Right after a touchdown ESPN can still report a live down with yardLine 100 (the goal line / end zone). That isn't a ball
+  // position either, so only 1..99 counts.
+  const bool inPlay = down >= 1 && down <= 4 && yl >= 1 && yl <= 99;
+  if (inPlay) snprintf(g.spot, sizeof g.spot, "%d", yl); else { g.spot[0] = 0; if (yl <= 0 || yl >= 100) g.downDist[0] = 0; }
   // VERIFIED on a live game: ESPN also sends ready-made text, e.g. shortDownDistanceText "1st & Goal", possessionText "MIA 43".
   // Prefer it (it carries "Goal" and the side of the field); the numeric fallback above stays for responses without it.
   { const char* sd = j["shortDownDistanceText"] | ""; if (sd[0]) copy(g.downDist, sizeof g.downDist, sd); }

@@ -109,6 +109,12 @@ int main() {
     CHECK(!strcmp(l.downDist, "2nd & 2") && !strcmp(l.spot, "MIA 43") && !strcmp(l.possAbbr, "MIA")); }
   deserializeJson(d, R"({"down":1,"yardLine":3,"distance":3,"shortDownDistanceText":"1st & Goal","possessionText":"WF 3","isRedZone":true})");
   { GameState l; CHECK(applyCoreSituation(d.as<JsonVariantConst>(), l) && !strcmp(l.downDist, "1st & Goal") && !strcmp(l.spot, "WF 3") && l.redZone); }
+  // between plays (seen live after an extra point): down -1, stale yardLine, no text -> nothing to show
+  deserializeJson(d, R"({"down":-1,"distance":-1,"yardLine":65,"isRedZone":false})");
+  { GameState l; strcpy(l.downDist, "old"); strcpy(l.spot, "old"); CHECK(applyCoreSituation(d.as<JsonVariantConst>(), l) && !l.downDist[0] && !l.spot[0]); }
+  // right after a touchdown: live-looking down but yardLine 100 -> blank both
+  deserializeJson(d, R"({"down":1,"distance":10,"yardLine":100})");
+  { GameState l; CHECK(applyCoreSituation(d.as<JsonVariantConst>(), l) && !l.downDist[0] && !l.spot[0]); }
   deserializeJson(d, R"({"value":24.0,"displayValue":"24"})");
   int sc = -1; CHECK(parseCoreScore(d.as<JsonVariantConst>(), sc) && sc == 24);
 
