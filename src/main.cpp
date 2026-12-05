@@ -593,8 +593,12 @@ void loop() {
   if (webui::celebrateReq) { webui::celebrateReq = false; celebrate(); }
   ledTick();
   { static uint32_t lastKeep = 0; if (millis() - lastKeep > 2000UL) { lastKeep = millis(); dnsKeep(); } }
-  // Live: every 15 s. Failed fetch: retry in 30 s. Otherwise every 10 min (also catches kickoff).
-  const uint32_t every = fetchFailed ? 30000UL : mode == Mode::Live ? 15000UL : 600000UL;
+  // Live: every 15 s. Failed fetch: retry in 30 s. Near kickoff: every 30 s. Otherwise every 10 min.
+  // Around kickoff of the next game (5 min before until 4 h after the scheduled start) check every 30 s, so a game that
+  // has just started shows up within seconds instead of up to 10 minutes later.
+  const time_t nowT = time(nullptr);
+  const bool nearKickoff = nextGame.valid() && nextGame.start > 0 && nowT >= nextGame.start - 300 && nowT < nextGame.start + 4 * 3600;
+  const uint32_t every = fetchFailed ? 30000UL : mode == Mode::Live ? 15000UL : nearKickoff ? 30000UL : 600000UL;
   // when a shown final expires, refresh right away (but not more often than every 30 s if requests fail)
   if (mode == Mode::Final && time(nullptr) >= finalUntil && millis() - lastPoll > 30000UL) forceRefresh = true;
   if (WiFi.status() != WL_CONNECTED) WiFi.reconnect();
