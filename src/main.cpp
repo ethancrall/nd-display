@@ -25,11 +25,34 @@ SET_LOOP_TASK_STACK_SIZE(24 * 1024);
 static CRGB leds[LED_MAX];
 
 // Colour/brightness/length come from the settings (web UI). Only the first cfg.ledCount LEDs are lit.
-static void applyLeds() {
+// Normal look: 3 LEDs primary, 3 LEDs secondary, repeating. On a score the whole strip flashes primary / secondary,
+// 1 second each, for 10 seconds, then goes back to the normal look.
+static const uint32_t CELEBRATE_MS = 10000, CELEBRATE_STEP_MS = 1000;
+static bool celebrating = false; static uint32_t celebrateAt = 0;
+
+static void renderLeds() {
   FastLED.setBrightness(cfg.ledOn ? cfg.ledBright : 0);
+  const CRGB a(cfg.ledR, cfg.ledG, cfg.ledB), b(cfg.ledR2, cfg.ledG2, cfg.ledB2);
   fill_solid(leds, LED_MAX, CRGB::Black);
-  fill_solid(leds, cfg.ledCount, CRGB(cfg.ledR, cfg.ledG, cfg.ledB));
+  if (celebrating) fill_solid(leds, cfg.ledCount, ((millis() - celebrateAt) / CELEBRATE_STEP_MS) % 2 ? b : a);
+  else for (int i = 0; i < cfg.ledCount && i < LED_MAX; i++) leds[i] = ((i / 3) % 2 == 0) ? a : b;
   FastLED.show();
+}
+static void applyLeds() { renderLeds(); }
+
+static void celebrate() {                        // called when the team scores (restarts if it scores again)
+  if (!cfg.ledOn) return;                        // strip switched off in the settings: stay dark
+  celebrating = true; celebrateAt = millis(); renderLeds();
+}
+
+static void ledTick() {                          // every loop(): move to the next colour / back to the pattern
+  static int lastStep = -2;
+  int step = -1;
+  if (celebrating) {
+    const uint32_t el = millis() - celebrateAt;
+    if (el >= CELEBRATE_MS) celebrating = false; else step = (int)(el / CELEBRATE_STEP_MS);
+  }
+  if (step != lastStep) { lastStep = step; renderLeds(); }
 }
 
 static const char* BASE = "https://site.api.espn.com/apis/site/v2/sports/football/college-football";
@@ -270,6 +293,7 @@ static void checkScore(const espn::GameState& g) {
   if (!t || t->score < 0) return;
   if (strcmp(scoreEvent, g.eventId)) { strncpy(scoreEvent, g.eventId, sizeof scoreEvent - 1); lastTeamScore = t->score; return; }
   if (t->score > lastTeamScore) {
+    celebrate();
     const bool started = audio::play();
     nlogf("[score] %s %d -> %d: %s\n", t->abbr, lastTeamScore, t->score, started ? "playing the sound" : "sound already playing");
   }
@@ -566,6 +590,8 @@ void loop() {
     return;
   }
   applyPending();
+  if (webui::celebrateReq) { webui::celebrateReq = false; celebrate(); }
+  ledTick();
   { static uint32_t lastKeep = 0; if (millis() - lastKeep > 2000UL) { lastKeep = millis(); dnsKeep(); } }
   // Live: every 15 s. Failed fetch: retry in 30 s. Otherwise every 10 min (also catches kickoff).
   const uint32_t every = fetchFailed ? 30000UL : mode == Mode::Live ? 15000UL : 600000UL;

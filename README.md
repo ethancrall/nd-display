@@ -65,7 +65,9 @@ While the board connects to Wi-Fi, sets its clock and downloads the first data, 
 The board plays a clip from its speaker, once, whenever your team's score goes up during a game. The clip, the volume and a Play/Stop button are in the settings page. Without a generated clip it plays a short built-in test tune; see "Optional: audio and photos" to use your own.
 
 ### Stadium lights
-A WS2812B strip on IO45 glows in a color you choose. Color, brightness, on/off and the number of LEDs are set from the web page and apply live while you drag the controls.
+A WS2812B strip on IO45 shows a two-color pattern: 3 LEDs in the **primary** color, 3 in the **secondary**, repeating. The defaults are Notre Dame navy (`#0C2340`) and gold (`#C99700`). Both colors, brightness, on/off and the number of LEDs are set from the web page and apply live while you drag the controls.
+
+**Score effect:** when your team scores, the whole strip flashes the primary color, then the secondary, switching every second for 10 seconds, then returns to the pattern. A "Test score effect" button on the settings page plays it without waiting for a game. If the strip is switched off in the settings, it stays dark.
 
 ### Web settings page
 Open `http://nd-display.local` (or the IP address shown on the display) from any phone or laptop on the same network. Log in as `admin` with the admin password (the default is `notredame`; change it).

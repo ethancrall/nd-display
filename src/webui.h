@@ -30,6 +30,7 @@ struct Status {                         // filled in by main.cpp, shown on the p
   time_t updated = 0;
 };
 static Status status;
+static volatile bool celebrateReq = false;   // "Test score effect" button: the main loop plays the LED celebration
 static volatile bool otaBusy = false;   // a firmware update is running: main loop must stay out of the way
 
 static WebServer server(80);
@@ -111,7 +112,12 @@ static void handleRoot() {
   p += " oninput=\"this.nextElementSibling.value=this.value;live()\"><output>"; p += cfg.ledBright; p += "</output></div>"
        "<small>Keep it modest: a full-white strip draws the most power.</small></label>";
   char hex[8]; snprintf(hex, sizeof hex, "#%02x%02x%02x", cfg.ledR, cfg.ledG, cfg.ledB);
-  p += "<label><span>Color</span><input type=color name=color value="; p += hex; p += " oninput=live()></label>";
+  p += "<label><span>Primary color</span><input type=color name=color value="; p += hex; p += " oninput=live()></label>";
+  char hex2[8]; snprintf(hex2, sizeof hex2, "#%02x%02x%02x", cfg.ledR2, cfg.ledG2, cfg.ledB2);
+  p += "<label><span>Secondary color</span><input type=color name=color2 value="; p += hex2; p += " oninput=live()></label>"
+       "<small>The strip alternates 3 LEDs of the primary color and 3 of the secondary. When your team scores, the whole strip flashes "
+       "primary, then secondary, every second for 10 seconds.</small>"
+       "<button type=button class=alt onclick=\"fetch('/celebrate',{method:'POST'})\">Test score effect</button>";
   p += "<label><span>Number of LEDs on the strip</span><input type=number name=lcount min=1 max="; p += LED_MAX;
   p += " value="; p += cfg.ledCount; p += "></label></section>";
 
@@ -166,11 +172,16 @@ static void handleRoot() {
        "snd("+String(audio::isPlaying() ? "true" : "false")+");"
        "st();setInterval(st,5000);"
        "let t;function live(){clearTimeout(t);t=setTimeout(()=>{const f=new FormData(document.forms[0]);"
-       "fetch('/live',{method:'POST',body:new URLSearchParams({screen:f.get('screen'),vol:f.get('vol'),led:f.get('led'),ledon:f.get('ledon')?1:0,color:f.get('color')})})},150)}"
+       "fetch('/live',{method:'POST',body:new URLSearchParams({screen:f.get('screen'),vol:f.get('vol'),led:f.get('led'),ledon:f.get('ledon')?1:0,color:f.get('color'),color2:f.get('color2')})})},150)}"
        "function scan(){const s=$('#nets');s.innerHTML='<option>Scanning...</option>';fetch('/scan').then(r=>r.json()).then(a=>{"
        "s.innerHTML='<option value=\"\">Choose a network...</option>'+a.map(n=>'<option>'+n.replace(/</g,'&lt;')+'</option>').join('')})}"
        "</script></main></body></html>";
   server.send(200, "text/html", p);
+}
+
+// "#rrggbb" -> three bytes; leaves them unchanged if the text is not a colour.
+static void parseColor(const String& col, uint8_t& r, uint8_t& g, uint8_t& b) {
+  if (col.length() == 7 && col[0] == '#') { uint32_t v = strtoul(col.c_str() + 1, nullptr, 16); r = (v >> 16) & 255; g = (v >> 8) & 255; b = v & 255; }
 }
 
 static void handleSave() {
@@ -203,11 +214,8 @@ static void handleSave() {
   c.ledOn = server.hasArg("ledon");
   c.autoUpdate = server.hasArg("autoupd");
   c.ledBright = (uint8_t)constrain(server.arg("led").toInt(), 0, 255);
-  const String col = server.arg("color");
-  if (col.length() == 7 && col[0] == '#') {
-    uint32_t v = strtoul(col.c_str() + 1, nullptr, 16);
-    c.ledR = (v >> 16) & 255; c.ledG = (v >> 8) & 255; c.ledB = v & 255;
-  }
+  parseColor(server.arg("color"), c.ledR, c.ledG, c.ledB);
+  parseColor(server.arg("color2"), c.ledR2, c.ledG2, c.ledB2);
   c.ledCount = (uint16_t)constrain(server.arg("lcount").toInt(), 0, 1000);
   const String ap = server.arg("apass");
   if (ap.length() >= 4) cfgCopy(c.adminPass, sizeof c.adminPass, ap.c_str());
@@ -239,11 +247,8 @@ static void handleLive() {
   if (server.hasArg("vol")) c.volume = (uint8_t)constrain(server.arg("vol").toInt(), 0, 100);
   c.ledBright = (uint8_t)constrain(server.arg("led").toInt(), 0, 255);
   c.ledOn = server.arg("ledon") == "1";
-  const String col = server.arg("color");
-  if (col.length() == 7 && col[0] == '#') {
-    uint32_t v = strtoul(col.c_str() + 1, nullptr, 16);
-    c.ledR = (v >> 16) & 255; c.ledG = (v >> 8) & 255; c.ledB = v & 255;
-  }
+  parseColor(server.arg("color"), c.ledR, c.ledG, c.ledB);
+  parseColor(server.arg("color2"), c.ledR2, c.ledG2, c.ledB2);
   pending = c; havePending = true;
   server.send(204);
 }
@@ -404,6 +409,11 @@ static void handleUpdateNow() {
   updater::wantCheck = true;
   server.send(204);
 }
+static void handleCelebrate() {
+  if (!authed()) return;
+  celebrateReq = true;
+  server.send(204);
+}
 static void handleStop() {
   if (!authed()) return;
   audio::stop();
@@ -460,6 +470,7 @@ static void startServer() {
   server.on("/reboot", HTTP_POST, handleReboot);
   server.on("/play", HTTP_POST, handlePlay);
   server.on("/stop", HTTP_POST, handleStop);
+  server.on("/celebrate", HTTP_POST, handleCelebrate);
   server.on("/updatenow", HTTP_POST, handleUpdateNow);
   server.on("/reset", HTTP_POST, handleReset);
   server.onNotFound(handleNotFound);

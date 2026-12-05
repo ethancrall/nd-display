@@ -62,7 +62,8 @@ struct Config {
   uint8_t  volume;                     // 0-100 speaker volume
   bool     ledOn;
   bool     autoUpdate;                 // install new firmware from GitHub automatically
-  uint8_t  ledBright, ledR, ledG, ledB;
+  uint8_t  ledBright, ledR, ledG, ledB;      // primary colour
+  uint8_t  ledR2, ledG2, ledB2;               // secondary colour
   uint16_t ledCount;
 
   Config() { defaults(); }
@@ -76,7 +77,9 @@ struct Config {
     screenBright = 200;
     volume = 100;
     autoUpdate = true;
-    ledOn = true; ledBright = 80; ledR = 255; ledG = 190; ledB = 60;   // warm "stadium lights"
+    ledOn = true; ledBright = 80;
+    ledR = 0x0C; ledG = 0x23; ledB = 0x40;      // primary: Notre Dame navy  #0C2340
+    ledR2 = 0xC9; ledG2 = 0x97; ledB2 = 0x00;   // secondary: Notre Dame gold #C99700
     ledCount = 33;
   }
 
@@ -130,6 +133,7 @@ struct Config {
     autoUpdate = p.getBool("autoupd", autoUpdate);
     ledOn = p.getBool("ledon", ledOn);   ledBright = p.getUChar("led", ledBright);
     ledR = p.getUChar("ledr", ledR); ledG = p.getUChar("ledg", ledG); ledB = p.getUChar("ledb", ledB);
+    ledR2 = p.getUChar("ledr2", ledR2); ledG2 = p.getUChar("ledg2", ledG2); ledB2 = p.getUChar("ledb2", ledB2);
     ledCount = p.getUShort("lcount", ledCount);
     p.end();
     sanitize();
@@ -148,6 +152,7 @@ struct Config {
     p.putBool("autoupd", autoUpdate);
     p.putBool("ledon", ledOn); p.putUChar("led", ledBright);
     p.putUChar("ledr", ledR); p.putUChar("ledg", ledG); p.putUChar("ledb", ledB);
+    p.putUChar("ledr2", ledR2); p.putUChar("ledg2", ledG2); p.putUChar("ledb2", ledB2);
     p.putUShort("lcount", ledCount);
     p.end();
   }
