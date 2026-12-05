@@ -102,6 +102,13 @@ int main() {
   // possession ref (assumed shape) resolves to team abbreviation
   deserializeJson(d, R"({"down":1,"distance":10,"yardLine":25,"possession":{"$ref":"http://sports.core.api.espn.com/v2/sports/football/leagues/college-football/seasons/2026/teams/87?lang=en"}})");
   CHECK(applyCoreSituation(d.as<JsonVariantConst>(), c) && !strcmp(c.possAbbr, "ND"));
+  // live payload as seen on ESPN (Wake Forest at Miami): text fields + possession under "team"
+  deserializeJson(d, R"({"lastPlay":{"$ref":"y"},"down":2,"yardLine":43,"distance":2,"downDistanceText":"2nd & 2 at MIA 43","shortDownDistanceText":"2nd & 2","possessionText":"MIA 43","isRedZone":false,"team":{"$ref":"http://sports.core.api.espn.com/v2/sports/football/leagues/college-football/seasons/2026/teams/2390?lang=en"}})");
+  { GameState l; strcpy(l.home.id, "2390"); strcpy(l.home.abbr, "MIA"); strcpy(l.away.id, "154"); strcpy(l.away.abbr, "WF");
+    CHECK(applyCoreSituation(d.as<JsonVariantConst>(), l));
+    CHECK(!strcmp(l.downDist, "2nd & 2") && !strcmp(l.spot, "MIA 43") && !strcmp(l.possAbbr, "MIA")); }
+  deserializeJson(d, R"({"down":1,"yardLine":3,"distance":3,"shortDownDistanceText":"1st & Goal","possessionText":"WF 3","isRedZone":true})");
+  { GameState l; CHECK(applyCoreSituation(d.as<JsonVariantConst>(), l) && !strcmp(l.downDist, "1st & Goal") && !strcmp(l.spot, "WF 3") && l.redZone); }
   deserializeJson(d, R"({"value":24.0,"displayValue":"24"})");
   int sc = -1; CHECK(parseCoreScore(d.as<JsonVariantConst>(), sc) && sc == 24);
 
