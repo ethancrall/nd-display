@@ -53,11 +53,12 @@ static void drawRow(const espn::Team& t, int cy, int scoreX, bool dim, bool hasB
 static void drawLive(const espn::GameState& g) {
   char hdr[24];
   const bool endMark = g.detail[0] && strstr(g.detail, "End");
+  const bool halftime = g.detail[0] && strstr(g.detail, "Half");   // ESPN keeps the last play's down and spot during halftime
   if (endMark && g.period >= 4 && g.away.score != g.home.score) {
     snprintf(hdr, sizeof hdr, "FINAL");                 // end of 4th/OT with a leader = game over
   } else if (endMark) {
     snprintf(hdr, sizeof hdr, "END Q%d", g.period);     // end of a quarter (or tied -> overtime next)
-  } else if (g.detail[0] && strstr(g.detail, "Half")) {
+  } else if (halftime) {
     snprintf(hdr, sizeof hdr, "HALFTIME");
   } else if (g.period > 4) snprintf(hdr, sizeof hdr, "OT  %s", g.clock);
   else snprintf(hdr, sizeof hdr, "Q%d  %s", g.period, g.clock);
@@ -71,10 +72,10 @@ static void drawLive(const espn::GameState& g) {
   gfx->drawFastVLine(334, 62, 242, LINEC);
   const int cx = 408;
   txt("DOWN", cx, 92, F9, GRY);
-  txt(g.downDist[0] ? g.downDist : "-", cx, 124, F12, WHT, textdatum_t::middle_center, 1.3f, 136);
+  txt(halftime ? "" : g.downDist[0] ? g.downDist : "-", cx, 124, F12, WHT, textdatum_t::middle_center, 1.3f, 136);
   txt("BALL ON", cx, 186, F9, GRY);
   // NOTE: spot is ESPN's raw yardLine until verified on a live game (see espn_core.h)
-  txt(g.spot[0] ? g.spot : "-", cx, 218, F12, WHT, textdatum_t::middle_center, 1.3f, 136);
+  txt(halftime ? "" : g.spot[0] ? g.spot : "-", cx, 218, F12, WHT, textdatum_t::middle_center, 1.3f, 136);
   if (g.redZone) {
     gfx->fillRoundRect(cx - 52, 254, 104, 26, 6, REDC);
     txt("RED ZONE", cx, 267, F9, WHT);
