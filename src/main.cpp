@@ -298,7 +298,10 @@ static void checkScore(const espn::GameState& g) {
   const espn::Team* t = !strcmp(g.home.id, cfg.teamId) ? &g.home : !strcmp(g.away.id, cfg.teamId) ? &g.away : nullptr;
   if (!t || t->score < 0) return;
   if (strcmp(scoreEvent, g.eventId)) { strncpy(scoreEvent, g.eventId, sizeof scoreEvent - 1); lastTeamScore = t->score; return; }
-  if (t->score > lastTeamScore) {
+  // A touchdown is celebrated when its 6 points arrive. The extra point right after it (+1; nothing else scores exactly one point)
+  // is remembered silently so the song and lights don't play twice. When ESPN posts the touchdown and the kick together (+7) it
+  // is one celebration, and a two-point try (+2) still gets its own.
+  if (t->score - lastTeamScore >= 2) {
     celebrate();
     const bool started = audio::play();
     nlogf("[score] %s %d -> %d: %s\n", t->abbr, lastTeamScore, t->score, started ? "playing the sound" : "sound already playing");
