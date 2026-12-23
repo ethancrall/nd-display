@@ -20,9 +20,12 @@ static LGFX_Sprite* gfx = &canvas;
 static SemaphoreHandle_t g_dispMu = nullptr;   // serialises display_push/repush between tasks
 
 // Waits for the panel DMA to finish but never longer than ms, and yields while waiting so the watchdog idle task still runs.
-static inline void dma_wait(uint32_t ms = 250) {
+// Returns false if the panel was still busy after ms. The caller must then NOT start another transfer: starting one on top of a
+// busy DMA channel can block inside the graphics library for good (seen as a frozen, single-colour screen).
+static inline bool dma_wait(uint32_t ms = 250) {
   uint32_t t = millis();
   while (lcd.dmaBusy() && millis() - t < ms) vTaskDelay(1);
+  return !lcd.dmaBusy();
 }
 // Where the task that holds the display lock currently is (for the hang report), and a flag raised when somebody has
 // waited for the lock for 15 s: the board is then restarted by the hang guard in main.cpp instead of sitting on a frozen screen.
@@ -59,7 +62,7 @@ inline void display_push() {
   DispLock lock;
   if (!lock.ok) return;
   g_dispStage = "push: wait for previous frame";
-  dma_wait();                      // the previous push may still be streaming out of `native`: do not overwrite it yet
+  if (!dma_wait()) { g_dispStage = "idle"; return; }     // still sending the last frame: skip this one, the next repush heals it                      // the previous push may still be streaming out of `native`: do not overwrite it yet
   g_dispStage = "push: copy to native buffer";
   const uint16_t* src = (const uint16_t*)canvas.getBuffer();
   uint16_t* dst = (uint16_t*)native.getBuffer();
@@ -81,7 +84,7 @@ inline void display_push() {
   g_dispStage = "push: send 1";
   native.pushSprite(0, 0);
   g_dispStage = "push: wait 1";
-  dma_wait();                      // finished sending before anyone touches the buffer again
+  if (!dma_wait()) { g_dispStage = "idle"; return; }     // finished sending before anyone touches the buffer again (else no second send)
   vTaskDelay(pdMS_TO_TICKS(15));
   g_dispStage = "push: send 2";
   native.pushSprite(0, 0);            // sent twice: if a band of the first transfer was dropped, the second one repairs it
@@ -95,7 +98,7 @@ inline void display_repush() {
   DispLock lock;
   if (!lock.ok) return;
   g_dispStage = "repush: wait";
-  dma_wait();
+  if (!dma_wait()) { g_dispStage = "idle"; return; }
   g_dispStage = "repush: send";
   native.pushSprite(0, 0);
   g_dispStage = "repush: wait 2";

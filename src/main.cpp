@@ -67,11 +67,15 @@ static const char* volatile g_stage = "boot";
 static volatile uint32_t g_beat = 0;
 #define STAGE(name) (g_stage = (name))
 static void hangGuard(void*) {
-  uint32_t lastBeat = g_beat, since = millis();
+  uint32_t lastBeat = g_beat, since = millis(), dispSince = millis();
+  const char* lastDisp = g_dispStage;
   for (;;) {
     vTaskDelay(pdMS_TO_TICKS(2000));
     if (g_beat != lastBeat) { lastBeat = g_beat; since = millis(); }
-    const bool stuck = millis() - since > 180000UL, wedged = g_dispWedged;      // loop() frozen for 3 min, or the display lock stuck for 15 s
+    if (g_dispStage != lastDisp) { lastDisp = g_dispStage; dispSince = millis(); }
+    // loop() frozen for 3 min, or a screen update stuck at the same step for 20 s (a normal one takes well under a second)
+    const bool stuck = millis() - since > 180000UL;
+    const bool wedged = g_dispWedged || (strcmp(g_dispStage, "idle") != 0 && millis() - dispSince > 20000UL);
     if (stuck || wedged) {
       char note[80]; snprintf(note, sizeof note, "%s%s | %s", wedged ? "display lock: " : "", g_stage, g_dispStage);
       Preferences p; if (p.begin("nd", false)) { p.putString("hang", note); p.end(); }
