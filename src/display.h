@@ -81,17 +81,15 @@ inline void display_push() {
 #endif
           dst[py * H + px] = src[cy * W + cx];
         }
-  g_dispStage = "push: send 1";
+  g_dispStage = "push: send";
   native.pushSprite(0, 0);
-  g_dispStage = "push: wait 1";
-  if (!dma_wait()) { g_dispStage = "idle"; return; }     // finished sending before anyone touches the buffer again (else no second send)
-  vTaskDelay(pdMS_TO_TICKS(15));
-  g_dispStage = "push: send 2";
-  native.pushSprite(0, 0);            // sent twice: if a band of the first transfer was dropped, the second one repairs it
-  g_dispStage = "push: wait 2";
-  dma_wait();
+  g_dispStage = "push: wait";
+  dma_wait();                      // finished sending before anyone touches the buffer again
+  vTaskDelay(pdMS_TO_TICKS(25));   // let the panel's bus settle before anybody starts the next transfer
   g_dispStage = "idle";
 }
+// (There used to be a second, immediate send here to repair a dropped band. Hang reports showed the board freezing inside that
+// second send, so it is gone: the main loop re-sends the frame every 2 s, which repairs any band that was dropped.)
 
 // Re-sends the frame already in `native` (no redraw). Called now and then so a dropped band cannot stay on screen.
 inline void display_repush() {
@@ -101,7 +99,8 @@ inline void display_repush() {
   if (!dma_wait()) { g_dispStage = "idle"; return; }
   g_dispStage = "repush: send";
   native.pushSprite(0, 0);
-  g_dispStage = "repush: wait 2";
+  g_dispStage = "repush: wait";
   dma_wait();
+  vTaskDelay(pdMS_TO_TICKS(25));
   g_dispStage = "idle";
 }
