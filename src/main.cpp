@@ -61,6 +61,23 @@ static void ledTick() {                          // every loop(): move to the ne
 // in its own task instead of inside loop().
 static void ledTask(void*) { for (;;) { if (webui::celebrateReq) { webui::celebrateReq = false; celebrate(); } ledTick(); vTaskDelay(pdMS_TO_TICKS(50)); } }
 
+// Hang guard. If loop() stops running for 5 minutes (a deadlock leaves the screen stuck on one colour with no crash log), note where it
+// was and restart. The next boot's ntfy message says where it hung, so the cause can be found remotely.
+static const char* volatile g_stage = "boot";
+static volatile uint32_t g_beat = 0;
+#define STAGE(name) (g_stage = (name))
+static void hangGuard(void*) {
+  uint32_t lastBeat = g_beat, since = millis();
+  for (;;) {
+    vTaskDelay(pdMS_TO_TICKS(5000));
+    if (g_beat != lastBeat) { lastBeat = g_beat; since = millis(); continue; }
+    if (millis() - since > 300000UL) {
+      Preferences p; if (p.begin("nd", false)) { p.putString("hang", g_stage); p.end(); }
+      ESP.restart();
+    }
+  }
+}
+
 static const char* BASE = "https://site.api.espn.com/apis/site/v2/sports/football/college-football";
 static espn::GameState cur;
 static uint32_t lastPoll = 0, lastFetchOk = 0;
@@ -491,7 +508,7 @@ static void runSetupMode() {
   drawSetup(ND_AP_SSID, apPass, "http://192.168.4.1");
   uint32_t lastTry = millis();
   for (;;) {
-    delay(250);
+    delay(250); g_beat++;                 // waiting for the person to enter Wi-Fi details is not a hang
     if (webui::otaBusy) continue;
     if (cfg.ssid[0] && millis() - lastTry > 30000UL) {
       lastTry = millis();
@@ -565,19 +582,26 @@ static void applyPending() {
 void setup() {
   Serial.begin(115200);
   cfg.load();
+  xTaskCreatePinnedToCore(hangGuard, "hang", 3072, nullptr, 1, nullptr, 0);
+  STAGE("setup: updater");
   updater::begin();                              // may roll back to the previous firmware if a new build keeps crashing
   updater::ui = [](const char* a, const char* b) { splash::stop(); drawMessage(a, b); };
   updater::onFail = []() { forceRefresh = true; };
+  STAGE("setup: display");
   display_begin();
   lcd.setBrightness(cfg.screenBright);
   audio::setVolume(cfg.volume);
+  STAGE("setup: audio");
   audio::begin(); nlogf("[audio] %s\n", audio::status());
+  STAGE("setup: splash start");
   splash::start();                               // pictures + small status text until the first real screen is ready
   FastLED.addLeds<WS2812B, LED_PIN, GRB>(leds, LED_MAX);
   ledMu = xSemaphoreCreateMutex();
   applyLeds();                                   // "stadium lights" at the saved colour/brightness
   xTaskCreatePinnedToCore(ledTask, "leds", 4096, nullptr, 1, nullptr, 0);
+  STAGE("setup: wifi");
   connectOrSetup();
+  STAGE("setup: web server");
   webui::startServer();
   webui::startServices();                        // OTA + nd-display.local
   configTzTime(cfg.tz, NTP1, NTP2, NTP3);
@@ -586,13 +610,17 @@ void setup() {
     nlogf("[web] settings page: http://%s\n", url);
     drawMessage("Settings page at", url);        // small status line on the loading screen
   }
+  STAGE("setup: loading message");
   drawMessage("Loading game...");
+  STAGE("setup: dns");
   dnsWarm(BASE);
+  STAGE("setup: first refresh");
   if (clockOk()) { refresh(); render(); }
   else forceRefresh = true;                      // the loop starts fetching as soon as the clock is set
 }
 
 void loop() {
+  g_beat++; STAGE("loop");
   if (webui::otaBusy) {                          // firmware is being written: stay quiet (no network fetches)
     static bool shown = false;
     splash::stop();
@@ -615,7 +643,7 @@ void loop() {
     static uint32_t lastDiag = 0; static bool failShown = false, statusSet = false;
     static const uint32_t t0 = millis();
     if (!failShown && millis() - t0 > 45000UL) {   // hard failure: pictures off, message front and centre
-      splash::stop();
+      STAGE("loop: clock failed message"); splash::stop();
       drawMessage("Can't set the clock", "No internet? Details: nd-display.local/log");
       failShown = true;
     } else if (!failShown && !statusSet) { drawMessage("Setting the clock..."); statusSet = true; }   // small status line on the loading screen
@@ -628,9 +656,11 @@ void loop() {
   else if (forceRefresh || millis() - lastPoll > every) {
     forceRefresh = false; lastPoll = millis();
     const Mode before = mode;
+    STAGE("loop: refresh");
     refresh();
     if (before != Mode::Rotate || mode != Mode::Rotate) rotShowNext = true;
     rotAt = millis();
+    STAGE("loop: render");
     render();
   }
   // rotate NEXT GAME <-> RANKINGS (durations from the settings page)
@@ -638,6 +668,7 @@ void loop() {
   if (mode == Mode::Rotate && haveRanks && millis() - rotAt > holdMs) {
     rotShowNext = !rotShowNext; rotAt = millis(); render();
   }
+  STAGE("loop: updater");
   updater::tick(mode == Mode::Live || audio::isPlaying(), clockOk());
   if (clockOk() && millis() - lastGoodFetch > 6UL * 3600UL * 1000UL) {   // no ESPN data for 6 h: restart is the cheapest fix
     updater::notify("ND display restarting", "No ESPN data for 6 hours");

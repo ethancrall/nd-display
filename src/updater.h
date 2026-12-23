@@ -82,6 +82,7 @@ static volatile bool wantCheck = false;                   // "Check now" button
 static char status[96] = "not checked yet";
 static const char* bootReason = "?";
 static bool noteUpdated = false, noteRolledBack = false;
+static char hangStage[40] = "";                           // where the previous run was stuck (set by the hang guard in main.cpp)
 
 static const char* resetName() {
   switch (esp_reset_reason()) {
@@ -124,6 +125,7 @@ static void begin() {
       return;
     }
   }
+  if (p.isKey("hang")) { p.getString("hang", hangStage, sizeof hangStage); p.remove("hang"); }
   if (p.getUChar("updnote", 0)) { noteUpdated = true; p.putUChar("updnote", 0); }
   if (p.getUChar("updrb", 0))   { noteRolledBack = true; p.putUChar("updrb", 0); }
   p.end();
@@ -234,6 +236,7 @@ static void tick(bool busy, bool clockIsSet) {
   if (!booted) {
     booted = true; nextCheck = millis() + 180000UL;
     String m = String("Reason: ") + bootReason + "\nFirmware " + FW_VERSION + "\n" + WiFi.SSID() + "  " + WiFi.localIP().toString();
+    if (hangStage[0]) m += String("\nPrevious run hung at: ") + hangStage;
     notify("ND display started", m);
     if (noteUpdated)    notify("ND display updated", String("Now running ") + FW_VERSION);
     if (noteRolledBack) notify("ND display ROLLED BACK", String("A new version kept crashing; back on ") + FW_VERSION);
