@@ -61,7 +61,7 @@ static void ledTick() {                          // every loop(): move to the ne
 // in its own task instead of inside loop().
 static void ledTask(void*) { for (;;) { if (webui::celebrateReq) { webui::celebrateReq = false; celebrate(); } ledTick(); vTaskDelay(pdMS_TO_TICKS(50)); } }
 
-// Hang guard. If loop() stops running for 5 minutes (a deadlock leaves the screen stuck on one colour with no crash log), note where it
+// Hang guard. If loop() stops running for 3 minutes (a deadlock leaves the screen stuck on one colour with no crash log), note where it
 // was and restart. The next boot's ntfy message says where it hung, so the cause can be found remotely.
 static const char* volatile g_stage = "boot";
 static volatile uint32_t g_beat = 0;
@@ -69,10 +69,12 @@ static volatile uint32_t g_beat = 0;
 static void hangGuard(void*) {
   uint32_t lastBeat = g_beat, since = millis();
   for (;;) {
-    vTaskDelay(pdMS_TO_TICKS(5000));
-    if (g_beat != lastBeat) { lastBeat = g_beat; since = millis(); continue; }
-    if (millis() - since > 300000UL) {
-      Preferences p; if (p.begin("nd", false)) { p.putString("hang", g_stage); p.end(); }
+    vTaskDelay(pdMS_TO_TICKS(2000));
+    if (g_beat != lastBeat) { lastBeat = g_beat; since = millis(); }
+    const bool stuck = millis() - since > 180000UL, wedged = g_dispWedged;      // loop() frozen for 3 min, or the display lock stuck for 15 s
+    if (stuck || wedged) {
+      char note[80]; snprintf(note, sizeof note, "%s%s | %s", wedged ? "display lock: " : "", g_stage, g_dispStage);
+      Preferences p; if (p.begin("nd", false)) { p.putString("hang", note); p.end(); }
       ESP.restart();
     }
   }
@@ -587,6 +589,7 @@ void setup() {
   updater::begin();                              // may roll back to the previous firmware if a new build keeps crashing
   updater::ui = [](const char* a, const char* b) { splash::stop(); drawMessage(a, b); };
   updater::onFail = []() { forceRefresh = true; };
+  updater::beat = []() { g_beat++; };            // a long download is progress, not a hang
   STAGE("setup: display");
   display_begin();
   lcd.setBrightness(cfg.screenBright);

@@ -77,12 +77,13 @@ struct Sha256 {
 };
 
 static void (*ui)(const char*, const char*) = nullptr;   // show a full-screen message (set by main)
+static void (*beat)() = nullptr;                          // called while a long download makes progress (main.cpp's hang guard)
 static void (*onFail)() = nullptr;                        // put the normal screen back after a failed install
 static volatile bool wantCheck = false;                   // "Check now" button
 static char status[96] = "not checked yet";
 static const char* bootReason = "?";
 static bool noteUpdated = false, noteRolledBack = false;
-static char hangStage[40] = "";                           // where the previous run was stuck (set by the hang guard in main.cpp)
+static char hangStage[80] = "";                           // where the previous run was stuck (set by the hang guard in main.cpp)
 
 static const char* resetName() {
   switch (esp_reset_reason()) {
@@ -208,12 +209,12 @@ static void checkAndInstall() {
       if (n <= 0) continue;
       if (Update.write(buf, n) != (size_t)n) { free(buf); Update.abort(); h.end(); fail("flash write"); return; }
       ctx.update(buf, (size_t)n);
-      got += n; lastData = millis();
+      got += n; lastData = millis(); if (beat) beat();
       const int pct = (int)((int64_t)got * 100 / len);
       if (ui && pct >= lastPct + 10) { lastPct = pct; char b[40]; snprintf(b, sizeof b, "%d%%  Do not unplug", pct); ui("Updating firmware...", b); }
     } else {
       if ((!h.connected() && !s->available()) || millis() - lastData > 20000UL) break;
-      delay(5);
+      delay(5); if (beat) beat();
     }
   }
   free(buf); h.end();

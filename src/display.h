@@ -24,9 +24,18 @@ static inline void dma_wait(uint32_t ms = 250) {
   uint32_t t = millis();
   while (lcd.dmaBusy() && millis() - t < ms) vTaskDelay(1);
 }
+// Where the task that holds the display lock currently is (for the hang report), and a flag raised when somebody has
+// waited for the lock for 15 s: the board is then restarted by the hang guard in main.cpp instead of sitting on a frozen screen.
+static const char* volatile g_dispStage = "idle";
+static volatile bool g_dispWedged = false;
 struct DispLock {
-  DispLock()  { if (g_dispMu) xSemaphoreTakeRecursive(g_dispMu, portMAX_DELAY); }
-  ~DispLock() { if (g_dispMu) xSemaphoreGiveRecursive(g_dispMu); }
+  bool ok = true;
+  DispLock() {
+    if (!g_dispMu) return;
+    ok = xSemaphoreTakeRecursive(g_dispMu, pdMS_TO_TICKS(15000)) == pdTRUE;
+    if (!ok) g_dispWedged = true;
+  }
+  ~DispLock() { if (ok && g_dispMu) xSemaphoreGiveRecursive(g_dispMu); }
 };
 
 #define SCREEN_W 480
@@ -48,7 +57,10 @@ inline void display_begin() {
 
 inline void display_push() {
   DispLock lock;
+  if (!lock.ok) return;
+  g_dispStage = "push: wait for previous frame";
   dma_wait();                      // the previous push may still be streaming out of `native`: do not overwrite it yet
+  g_dispStage = "push: copy to native buffer";
   const uint16_t* src = (const uint16_t*)canvas.getBuffer();
   uint16_t* dst = (uint16_t*)native.getBuffer();
   const int W = SCREEN_W, H = SCREEN_H, T = 16;   // 16x16 tiles keep PSRAM accesses cache-friendly
@@ -66,17 +78,27 @@ inline void display_push() {
 #endif
           dst[py * H + px] = src[cy * W + cx];
         }
+  g_dispStage = "push: send 1";
   native.pushSprite(0, 0);
+  g_dispStage = "push: wait 1";
   dma_wait();                      // finished sending before anyone touches the buffer again
   vTaskDelay(pdMS_TO_TICKS(15));
+  g_dispStage = "push: send 2";
   native.pushSprite(0, 0);            // sent twice: if a band of the first transfer was dropped, the second one repairs it
+  g_dispStage = "push: wait 2";
   dma_wait();
+  g_dispStage = "idle";
 }
 
 // Re-sends the frame already in `native` (no redraw). Called now and then so a dropped band cannot stay on screen.
 inline void display_repush() {
   DispLock lock;
+  if (!lock.ok) return;
+  g_dispStage = "repush: wait";
   dma_wait();
+  g_dispStage = "repush: send";
   native.pushSprite(0, 0);
+  g_dispStage = "repush: wait 2";
   dma_wait();
+  g_dispStage = "idle";
 }
