@@ -109,15 +109,17 @@ static void drawUpcoming(const espn::GameState& g, const char* dateStr, const ch
   display_push();
 }
 
-// Two columns of five; rank numbers gray, the home team's (cfg.teamId) number gold.
+// Two columns of six; rank numbers gray, the home team's (cfg.teamId) number gold. 40 px per row with 36 px logos is the
+// tightest that fits between the header line and the bottom of the screen.
 static void drawTop10(const espn::Rankings& R) {
   startScreen(R.label);
   if (R.week[0]) txt(R.week, 456, 24, F12, GRY, textdatum_t::middle_right);
   gfx->drawFastVLine(240, 62, 244, LINEC);
-  for (int i = 0; i < 10; i++) {
+  const int PER_COL = espn::RANK_SHOWN / 2;
+  for (int i = 0; i < espn::RANK_SHOWN; i++) {
     const espn::Ranked& t = R.t[i];
     if (!t.rank) continue;
-    const int x0 = 16 + (i / 5) * 240, cy = 76 + (i % 5) * 48;
+    const int x0 = 16 + (i / PER_COL) * 240, cy = 83 + (i % PER_COL) * 40;
     char num[4]; snprintf(num, sizeof num, "%d", t.rank);
     txt(num, x0 + 14, cy, F12, !strcmp(t.id, cfg.teamId) ? GOLD : GRY);
     logos_draw(t.id, x0 + 40, cy - 18, 36);

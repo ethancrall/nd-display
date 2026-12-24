@@ -70,7 +70,7 @@ int main() {
      {"current":1,"team":{"id":"61","location":"Georgia","abbreviation":"UGA"}},
      {"current":2,"team":{"id":"254","location":"Utah","abbreviation":"UTAH"}},
      {"current":3,"team":{"id":"87","location":"Notre Dame","abbreviation":"ND"}},
-     {"current":11,"team":{"id":"9","location":"Eleventh"}}]},
+     {"current":13,"team":{"id":"9","location":"Thirteenth"}}]},
    {"name":"AFCA Coaches Poll","type":"usa","shortHeadline":"2026 AFCA Coaches Poll: Week 14","ranks":[
      {"current":1,"team":{"id":"61","location":"Georgia"}},{"current":4,"team":{"id":"2390","location":"Miami"}}]}]})");
   Rankings ap; NameMap names;

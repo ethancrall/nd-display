@@ -2,7 +2,7 @@
 
 A small desk/shelf display that shows live **Notre Dame football** information (or any other college team you pick) on an ESP32-S3 touchscreen board, with a strip of warm "stadium lights" and a speaker that plays the fight song when your team scores.
 
-It runs on its own: it joins your Wi-Fi, pulls data from ESPN's public scoreboard feeds, and shows whatever is most relevant right now: a live game, a final score, the next game, the Top 10 rankings, or a countdown to next season. Everything is configured from a web page on the display itself. There is no app and no cloud account.
+It runs on its own: it joins your Wi-Fi, pulls data from ESPN's public scoreboard feeds, and shows whatever is most relevant right now: a live game, a final score, the next game, the Top 12 rankings, or a countdown to next season. Everything is configured from a web page on the display itself. There is no app and no cloud account.
 
 - Board: **Hosyond ES3C35P** (ESP32-S3 N16R8, 3.5" 320x480 ST77922 panel on a QSPI bus, built-in speaker amp)
 - Firmware: Arduino framework under PlatformIO (pioarduino platform), C++
@@ -29,8 +29,8 @@ During the season, the next game is shown with the two teams, the date and the k
 
 ![Upcoming game mockup](mockup/mockup_upcoming.png)
 
-### Top 10 rankings
-The College Football Playoff top 10 when ESPN has published it for the season, otherwise the AP poll. It reloads every six hours **in the background**, so the current list stays on screen while the new one downloads.
+### Top 12 rankings
+The College Football Playoff top 12 when ESPN has published it for the season, otherwise the AP poll. It reloads every six hours **in the background**, so the current list stays on screen while the new one downloads.
 
 ![Top 10 mockup](mockup/mockup_top10.png)
 
@@ -47,8 +47,8 @@ When the season is over, the display counts down the days to your team's first g
 |---|---|---|
 | A game is in progress | Live game | every 15 s |
 | A game just ended | Final score (for a few hours) | on demand |
-| Season on, next game known | Next game, alternating with Top 10 | every 10 min |
-| Season on, no game scheduled | Top 10 only | every 10 min |
+| Season on, next game known | Next game, alternating with Top 12 | every 10 min |
+| Season on, no game scheduled | Top 12 only | every 10 min |
 | Season over | Countdown plus photo slideshow | every 10 min |
 | A request fails | Keeps the current screen and retries after 30 s | 30 s |
 
@@ -67,7 +67,7 @@ The board plays a clip from its speaker, once, whenever your team's score goes u
 ### Stadium lights
 A WS2812B strip on IO45 shows a two-color pattern: 3 LEDs in the **primary** color, 3 in the **secondary**, repeating. The defaults are Notre Dame navy (`#0C2340`) and gold (`#C99700`). Both colors, brightness, on/off and the number of LEDs are set from the web page and apply live while you drag the controls.
 
-**Score effect:** when your team scores, the whole strip flashes the primary color, then the secondary, switching every second for 10 seconds, then returns to the pattern. A "Test score effect" button on the settings page plays it without waiting for a game. If the strip is switched off in the settings, it stays dark.
+**Score effect:** when your team scores, the whole strip flashes the primary color, then the secondary, switching every second for 10 seconds (five turns each), then returns to the pattern. A "Test score effect" button on the settings page plays it without waiting for a game. If the strip is switched off in the settings, it stays dark.
 
 ### Web settings page
 Open `http://nd-display.local` (or the IP address shown on the display) from any phone or laptop on the same network. Log in as `admin` with the admin password (the default is `notredame`; change it).
@@ -270,7 +270,7 @@ They use sample ESPN JSON. The live-game fields were additionally checked agains
 | Settings page not reachable at `nd-display.local` | Use the IP address shown on the display or in the serial monitor. |
 | Screen goes solid color or shows stripes | Usually power: try a good 3 A supply and a short, thick cable, and unplug the LED strip to test. |
 | Whine or hiss from the board | Try a different screen-brightness value, or check the supply. |
-| Top 10 is blank | The rankings feed may not be published yet this season; the board falls back to the AP poll. |
+| The rankings are blank | The rankings feed may not be published yet this season; the board falls back to the AP poll. |
 
 The log page (`/log`) and the serial monitor (`pio device monitor`) are the best places to start.
 

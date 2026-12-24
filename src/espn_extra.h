@@ -24,7 +24,8 @@ inline bool containsI(const char* s, const char* sub) {
 
 // ---------------------------------------------------------------- rankings
 struct Ranked { int rank = 0; char id[12] = ""; char name[28] = ""; };
-struct Rankings { Ranked t[10]; int n = 0; char label[20] = ""; char week[12] = ""; bool preseason = false; };
+static const int RANK_SHOWN = 12;   // how many teams the rankings screen lists
+struct Rankings { Ranked t[RANK_SHOWN]; int n = 0; char label[20] = ""; char week[12] = ""; bool preseason = false; };
 
 // id -> school name, collected from every poll in the site rankings response (CFP lists ids only)
 struct NameMap {
@@ -73,13 +74,13 @@ inline bool parseAp(JsonVariantConst root, Rankings& out, NameMap* names = nullp
   int seq = 0;
   for (JsonVariantConst e : use["ranks"].as<JsonArrayConst>()) {
     int rank = toInt(e["current"], seq + 1); seq++;
-    if (rank < 1 || rank > 10) continue;
+    if (rank < 1 || rank > RANK_SHOWN) continue;
     Ranked& t = R.t[rank - 1];
     t.rank = rank;
     copy(t.id, sizeof t.id, e["team"]["id"] | "");
     copy(t.name, sizeof t.name, e["team"]["location"] | e["team"]["nickname"] | "");
   }
-  for (int i = 0; i < 10; i++) if (R.t[i].rank) R.n++;
+  for (int i = 0; i < RANK_SHOWN; i++) if (R.t[i].rank) R.n++;
   out = R;
   return R.n > 0;
 }
@@ -105,14 +106,14 @@ inline bool parseCfp(JsonVariantConst root, const NameMap& names, Rankings& out)
   int seq = 0;
   for (JsonVariantConst e : root["ranks"].as<JsonArrayConst>()) {
     int rank = toInt(e["current"], seq + 1); seq++;
-    if (rank < 1 || rank > 10) continue;
+    if (rank < 1 || rank > RANK_SHOWN) continue;
     Ranked& t = R.t[rank - 1];
     t.rank = rank;
     idFromRef(e["team"]["$ref"] | (const char*)nullptr, t.id, sizeof t.id);
     const char* nm = names.find(t.id);
     copy(t.name, sizeof t.name, nm ? nm : "");
   }
-  for (int i = 0; i < 10; i++) if (R.t[i].rank) R.n++;
+  for (int i = 0; i < RANK_SHOWN; i++) if (R.t[i].rank) R.n++;
   out = R;
   return R.n > 0;
 }
