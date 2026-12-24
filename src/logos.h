@@ -25,6 +25,7 @@ static int pngLine(PNGDRAW* d) {
 
 static uint16_t* logos_get(const char* teamId, int px) {
   for (auto& e : logoCache) if (e.pix && e.px == px && !strcmp(e.id, teamId)) return e.pix;
+  NetBusy netBusy;
   char url[160]; espn::logoUrl(teamId, px, url, sizeof url);
   dnsWarm(url);
   WiFiClientSecure c; c.setInsecure();  // TODO: pin CA bundle for production

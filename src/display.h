@@ -58,6 +58,10 @@ inline void display_begin() {
   Serial.printf("lcd %dx%d canvas %p native %p\n", lcd.width(), lcd.height(), canvas.getBuffer(), native.getBuffer());
 }
 
+// A quarter of a second after every new picture the same frame is sent once more, which repairs a band the first transfer dropped
+// (the 2 s repush in loop() and the slideshow would only do it much later). Call display_heal() often from the tasks that draw.
+static volatile uint32_t g_repairAt = 0;
+
 inline void display_push() {
   DispLock lock;
   if (!lock.ok) return;
@@ -86,6 +90,7 @@ inline void display_push() {
   g_dispStage = "push: wait";
   dma_wait();                      // finished sending before anyone touches the buffer again
   vTaskDelay(pdMS_TO_TICKS(25));   // let the panel's bus settle before anybody starts the next transfer
+  g_repairAt = (millis() + 250) | 1;
   g_dispStage = "idle";
 }
 // (There used to be a second, immediate send here to repair a dropped band. Hang reports showed the board freezing inside that
@@ -103,4 +108,10 @@ inline void display_repush() {
   dma_wait();
   vTaskDelay(pdMS_TO_TICKS(25));
   g_dispStage = "idle";
+}
+
+// Sends the repair copy once it is due (see g_repairAt). Cheap when nothing is pending.
+inline void display_heal() {
+  const uint32_t at = g_repairAt;
+  if (at && (int32_t)(millis() - at) >= 0) { g_repairAt = 0; display_repush(); }
 }

@@ -7,6 +7,17 @@
 #include <lwip/dns.h>
 #include "logbuf.h"
 
+// Boot-time freezes and glitch bands on the loading screen happened while the slideshow task was decoding/sending pictures at the
+// same moment the main task was downloading (a download reads and parses several hundred KB through PSRAM, which the display
+// DMA also reads from). So every download wraps itself in a NetBusy: the slideshow pauses (and any picture it is in the middle
+// of finishes first) until the download is done.
+static volatile int  g_netBusy = 0;
+static volatile bool g_splashWorking = false;
+struct NetBusy {
+  NetBusy()  { g_netBusy = g_netBusy + 1; __sync_synchronize(); const uint32_t t = millis(); while (g_splashWorking && millis() - t < 2000) vTaskDelay(1); }
+  ~NetBusy() { g_netBusy = g_netBusy - 1; }
+};
+
 // Public DNS (Cloudflare, then Google), used only after the router's DNS has failed. Once chosen it is kept: some
 // routers (Xfinity XB8) re-advertise their own IPv6 DNS server every few seconds, which silently replaces ours.
 static bool g_publicDns = false;

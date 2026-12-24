@@ -47,6 +47,8 @@ static void task(void*) {
   for (int i = m - 1; i > 0; i--) { int j = esp_random() % (i + 1); int t = order[i]; order[i] = order[j]; order[j] = t; }   // new order each boot
   int idx = 0; uint32_t shownAt = 0, lastPush = 0; bool photo = true, photo_just_drawn = false;
   while (!wantStop) {
+    g_splashWorking = true; __sync_synchronize();
+    if (g_netBusy > 0) { g_splashWorking = false; vTaskDelay(pdMS_TO_TICKS(50)); continue; }   // a download is running: sit still (see NetBusy)
     bool push = false;
     if (photo) { if (wantStop) break; drawPhoto(order[idx]); idx = (idx + 1) % m; shownAt = millis(); photo = false; statusDirty = true; photo_just_drawn = true; }
     if (statusDirty && (photo_just_drawn || millis() - lastPush > 400)) { drawStatus(); push = true; }   // limit status redraws
@@ -54,9 +56,12 @@ static void task(void*) {
     if (push) { display_push(); lastPush = millis(); }
     photo_just_drawn = false;
     if (!push && !wantStop && millis() - lastPush > 2000) { display_repush(); lastPush = millis(); }   // heal any dropped band
+    display_heal();                                                         // the quick repair copy, 250 ms after a new picture
     if (millis() - shownAt >= PHOTO_MS) photo = true;
+    g_splashWorking = false;
     vTaskDelay(pdMS_TO_TICKS(100));
   }
+  g_splashWorking = false;
   running = false;
   vTaskDelete(nullptr);
 }

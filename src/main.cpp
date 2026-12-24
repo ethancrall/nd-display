@@ -122,6 +122,7 @@ static uint8_t* readBody(WiFiClient* s, HTTPClient& http, size_t& outLen) {
 }
 
 static bool getJson(const char* url, JsonDocument& doc, const JsonDocument& filter) {
+  NetBusy netBusy;                               // slideshow pauses while we download
   uint32_t t0 = millis();
   WiFiClientSecure c; c.setInsecure();
   dnsWarm(url);                                  // first lookup often fails here; retry until it resolves
@@ -534,7 +535,7 @@ static void connectOrSetup() {
   if (cfg.ssid[0]) {
     nlogf("\n[wifi] SSID \"%s\" (len %d), password len %d\n", cfg.ssid, (int)strlen(cfg.ssid), (int)strlen(cfg.wifiPass));
     drawMessage("Scanning Wi-Fi...");
-    int n = WiFi.scanNetworks();
+    int n; { NetBusy netBusy; n = WiFi.scanNetworks(); }
     bool seen = false;
     nlogf("[wifi] scan found %d networks:\n", n);
     for (int i = 0; i < n; i++) {
@@ -684,5 +685,6 @@ void loop() {
   countdownTick();
   static uint32_t lastHeal = 0;                  // re-send the current frame every 2 s so a dropped band never stays on screen
   if (!splash::active && millis() - lastHeal > 2000UL) { lastHeal = millis(); display_repush(); }
+  if (!splash::active) display_heal();
   delay(200);
 }

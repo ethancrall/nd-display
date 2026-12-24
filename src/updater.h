@@ -101,6 +101,7 @@ static const char* resetName() {
 
 static bool notify(const char* title, const String& msg) {
   if (!cfg.ntfy[0] || WiFi.status() != WL_CONNECTED) return false;
+  NetBusy netBusy;
   WiFiClientSecure c; c.setInsecure();
   HTTPClient h;
   if (!h.begin(c, String("https://ntfy.sh/") + cfg.ntfy)) return false;
@@ -149,6 +150,7 @@ static void fail(const char* why) {
 }
 
 static void checkAndInstall() {
+  NetBusy netBusy;                                          // the slideshow pauses while we download
   if (!cfg.updateRepo[0]) { snprintf(status, sizeof status, "updates not configured"); return; }
   const String base = String("https://github.com/") + cfg.updateRepo + "/releases/latest/download/";
   char sha[65] = "", verTxt[24] = "";
