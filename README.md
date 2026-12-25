@@ -1,6 +1,6 @@
-# ND Score Display
+# NCAA Football Display
 
-A small desk/shelf display that shows live **Notre Dame football** information (or any other college team you pick) on an ESP32-S3 touchscreen board, with a strip of warm "stadium lights" and a speaker that plays the fight song when your team scores.
+A small desk/shelf display that shows live **college football** information for **any FBS team you pick** on an ESP32-S3 touchscreen board, with a strip of "stadium lights" in your team's colors and a speaker that plays a clip (your fight song, say) when your team scores. It ships set to **Notre Dame**; see "Making it your team's display" to change that.
 
 It runs on its own: it joins your Wi-Fi, pulls data from ESPN's public scoreboard feeds, and shows whatever is most relevant right now: a live game, a final score, the next game, the Top 12 rankings, or a countdown to next season. Everything is configured from a web page on the display itself. There is no app and no cloud account.
 
@@ -32,10 +32,10 @@ During the season, the next game is shown with the two teams, the date and the k
 ### Top 12 rankings
 The College Football Playoff top 12 when ESPN has published it for the season, otherwise the AP poll. It reloads every six hours **in the background**, so the current list stays on screen while the new one downloads.
 
-![Top 10 mockup](mockup/mockup_top10.png)
+![Top 12 rankings mockup](mockup/mockup_top10.png)
 
 ### Offseason countdown
-When the season is over, the display counts down the days to your team's first game of the next season. It alternates between the countdown screen and a slideshow of photos.
+When the season is over, the display counts down the days to the selected team's first game of the next season. It alternates between the countdown screen and a slideshow of photos.
 
 ![Countdown mockup](mockup/mockup_countdown.png)
 
@@ -59,13 +59,13 @@ Slow requests only matter at boot (see "Loading slideshow"). After that, polls u
 ## Features
 
 ### Loading slideshow
-While the board connects to Wi-Fi, sets its clock and downloads the first data, it shows a rotating slideshow of Notre Dame photos (a new shuffled order on every boot, 5 seconds each) with a small status line at the bottom. If something fails for good (for example, no internet so the clock cannot be set), the photos go away and a clear message appears in the middle of the screen.
+While the board connects to Wi-Fi, sets its clock and downloads the first data, it shows a rotating slideshow of your own team photos (a new shuffled order on every boot, 5 seconds each) with a small status line at the bottom. If something fails for good (for example, no internet so the clock cannot be set), the photos go away and a clear message appears in the middle of the screen.
 
 ### Sound when your team scores
-The board plays a clip from its speaker, once, whenever your team's score goes up during a game. The clip, the volume and a Play/Stop button are in the settings page. Without a generated clip it plays a short built-in test tune; see "Optional: audio and photos" to use your own.
+The board plays a clip from its speaker (your team's fight song, for example), once, whenever your team's score goes up during a game. The clip, the volume and a Play/Stop button are in the settings page. Without a generated clip it plays a short built-in test tune; see "Optional: audio and photos" to use your own.
 
 ### Stadium lights
-A WS2812B strip on IO45 shows a two-color pattern: a block of LEDs in the **primary** color, then a block in the **secondary**, repeating (3 LEDs per block by default; set "LEDs per color block" to 1 for every-other-LED, 2, and so on). The defaults are Notre Dame navy (`#0C2340`) and gold (`#C99700`). Both colors, brightness, on/off and the number of LEDs are set from the web page and apply live while you drag the controls.
+A WS2812B strip on IO45 shows a two-color pattern: a block of LEDs in the **primary** color, then a block in the **secondary**, repeating (3 LEDs per block by default; set "LEDs per color block" to 1 for every-other-LED, 2, and so on). The defaults are Notre Dame navy (`#0C2340`) and gold (`#C99700`); pick your own team's colors on the web page. Both colors, brightness, on/off and the number of LEDs are set from the web page and apply live while you drag the controls.
 
 **Score effect:** when your team scores, the whole strip flashes the primary color, then the secondary, switching every second for 10 seconds (five turns each), then returns to the pattern. A "Test score effect" button on the settings page plays it without waiting for a game. If the strip is switched off in the settings, it stays dark.
 
@@ -77,7 +77,7 @@ Open `http://nd-display.local` (or the IP address shown on the display) from any
 - **Sound**: volume, Play/Stop sound
 - **Stadium lights**: on/off, brightness, color, number of LEDs
 - **Firmware updates**: automatic updates on/off and a "Check for updates now" button
-- **Team and rotation**: pick a team by name (Notre Dame, Tennessee, Wake Forest, ...), time zone, how long the next-game and ranking screens stay up
+- **Team and rotation**: pick any FBS team by name (Notre Dame is the default; Tennessee, Wake Forest, Georgia, ...), time zone, how long the next-game and ranking screens stay up
 - **Wi-Fi and password**: network name and password, scan for networks, admin password
 - **Tools**: upload a firmware `.bin` from the browser (with a progress bar), download the running firmware, restart, factory reset, and a log page at `/log` for troubleshooting
 
@@ -102,6 +102,17 @@ If the board has no Wi-Fi saved, or cannot join the saved network, it starts its
 | WS2812B LED strip (optional) | Data wire to **IO45**; 5 V and ground to a 5 V supply that shares ground with the board |
 | Speaker (optional) | Plugs into the board's speaker connector |
 | 5 V power supply | **3 A or more** is recommended if you run the LED strip, screen and speaker together |
+
+### Parts list (the exact build this project was made on)
+
+Amazon links for the major components are provided for convenience. Prices and listings change, so check the specs before ordering.
+
+| Part | What to buy | Link |
+|---|---|---|
+| Board & screen | **Hosyond ESP32-S3 3.5" touch display (ES3C35P)**, 320x480, ESP32-S3 N16R8, speaker connector | [Amazon](https://www.amazon.com/dp/B0H28X8SQ4) |
+| Speaker | 8 ohm, 1 W or less, with a **1.25 mm pitch 2-pin plug** (MX1.25 / Molex PicoBlade size). Not JST-PH 2.0 mm, XH 2.54 mm or JST-SH 1.0 mm: they look alike and will not fit. Polarity does not matter. | [Amazon](https://www.amazon.com/dp/B0HGV141C4?ref=ppx_yo2ov_dt_b_fed_asin_title&th=1) |
+| LED strip | WS2812B, 5 V, 30 or 60 LEDs per meter | [Amazon](https://www.amazon.com/dp/B01CDTED80?ref=ppx_yo2ov_dt_b_fed_asin_title&th=1) |
+| 5 V power supply | 5 V, 3 A or more, with a connector that suits your wiring | [Amazon](https://www.amazon.com/dp/B089GWVT61?ref=ppx_yo2ov_dt_b_fed_asin_title&th=1) |
 
 Wiring tips for the LED strip:
 - Share ground between the strip and the board.
@@ -131,7 +142,7 @@ Edit `src/secrets.h`:
 ```c
 #define WIFI_SSID  "your-wifi"
 #define WIFI_PASS  "your-password"
-#define TEAM_ID    "87"                         // 87 = Notre Dame
+#define TEAM_ID    "87"                         // 87 = Notre Dame (any ESPN team id; the web page lets you pick by name)
 #define TZ_POSIX   "EST5EDT,M3.2.0,M11.1.0"     // US Eastern
 #define ADMIN_PASS "choose-a-password"          // web page and wireless-update password (8+ characters)
 #define UPDATE_REPO "ethancrall/nd-display"     // GitHub repo that publishes releases ("" turns self-update off)
@@ -155,7 +166,7 @@ A fresh clone does not have them, so the build will fail until they exist. For a
 ```
 cp tools/placeholders/audio_clip.h tools/placeholders/splash_images.h src/
 ```
-With the placeholders the slideshow shows a plain gold "NOTRE DAME" title, and a score plays a short built-in test tune instead of your clip. See "Optional: audio and photos" to generate the real files.
+With the placeholders the slideshow shows a plain gold title with the selected team's name (Notre Dame by default), and a score plays a short built-in test tune instead of your clip. See "Optional: audio and photos" to generate the real files.
 
 ### 4. Flash over USB (first time)
 Unplug the 5 V supply, connect USB, then:
@@ -173,6 +184,21 @@ pio run -e ota -t upload
 If `nd-display.local` does not resolve, add the board's IP address: `pio run -e ota -t upload --upload-port <IP>`. The wireless password is the admin password, so it must match `platformio_local.ini`.
 
 You can also upload a `.bin` from the settings page (Upload firmware).
+
+---
+
+## Making it your team's display
+
+Everything team-specific is a setting or a media file, not code:
+
+1. **Team**: on the settings page, type your team's name under *Team and rotation* and pick it from the list (all FBS teams are listed). A team that is not in the list can be entered as its ESPN team id. Logos, schedule, rankings and the score trigger all follow that choice. To start a freshly flashed board on your team, set `TEAM_ID` in `src/secrets.h`.
+2. **Colors**: set the primary and secondary stadium-light colors on the settings page.
+3. **Sound**: generate a clip for your team with `tools/make_audio.py` (see "Optional: audio and photos").
+4. **Photos**: put pictures of your team in `splash/` and run `tools/make_splash.py`.
+
+The defaults (Notre Dame, navy and gold) only apply until you change them.
+
+A few names are left over from the first, Notre Dame only version and are deliberately unchanged, so boards and notes that already exist keep working: the address `nd-display.local`, the setup network `ND-Display-Setup`, the GitHub repository name, and the internal settings namespace. They do not affect which team is shown.
 
 ---
 
@@ -212,7 +238,7 @@ python tools/make_audio.py path/to/clip.mp3 --start 0 --seconds 12
 Converts the clip to 16 kHz mono and writes `src/audio_clip.h`. It needs `ffmpeg`. Each second of audio uses about 32 KB of flash (12 seconds is about 375 KB, a full minute is about 1.9 MB). The maximum is 90 seconds. Use audio you have the right to use.
 
 ### Slideshow photos
-Put `.jpg`, `.png` or `.webp` pictures in the `splash/` folder, then:
+Put `.jpg`, `.png` or `.webp` pictures of your team in the `splash/` folder, then:
 ```
 pip install pillow
 python tools/make_splash.py
@@ -281,4 +307,4 @@ The log page (`/log`) and the serial monitor (`pio device monitor`) are the best
 - Game and ranking data comes from ESPN's public site APIs. These are unofficial and can change without notice.
 - Display driver: [JasonBolbach/ES3C35P](https://github.com/JasonBolbach/ES3C35P) (LovyanGFX configuration for the panel)
 - Libraries: LovyanGFX, ArduinoJson, PNGdec, FastLED
-- Team names, logos and marks belong to their owners. This is a personal, non-commercial hobby project and is not affiliated with or endorsed by the University of Notre Dame, ESPN or the NCAA.
+- Team names, logos and marks belong to their owners. This is a personal, non-commercial hobby project and is not affiliated with or endorsed by any university, ESPN or the NCAA.
