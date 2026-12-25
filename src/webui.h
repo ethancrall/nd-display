@@ -115,8 +115,11 @@ static void handleRoot() {
   p += "<label><span>Primary color</span><input type=color name=color value="; p += hex; p += " oninput=live()></label>";
   char hex2[8]; snprintf(hex2, sizeof hex2, "#%02x%02x%02x", cfg.ledR2, cfg.ledG2, cfg.ledB2);
   p += "<label><span>Secondary color</span><input type=color name=color2 value="; p += hex2; p += " oninput=live()></label>"
-       "<small>The strip alternates 3 LEDs of the primary color and 3 of the secondary. When your team scores, the whole strip flashes "
-       "primary, then secondary, every second for 10 seconds.</small>"
+       "<small>When your team scores, the whole strip flashes primary, then secondary, every second for 10 seconds.</small>"
+       "<label><span>LEDs per color block</span><input type=number name=lgroup min=1 max=50 value=";
+  p += cfg.ledGroup;
+  p += " oninput=live()><small>The strip alternates this many LEDs of the primary color, then this many of the secondary. "
+       "1 = every other LED, 3 = the default. Applies immediately.</small></label>"
        "<button type=button class=alt onclick=\"fetch('/celebrate',{method:'POST'})\">Test score effect</button>";
   p += "<label><span>Number of LEDs on the strip</span><input type=number name=lcount min=1 max="; p += LED_MAX;
   p += " value="; p += cfg.ledCount; p += "></label></section>";
@@ -172,7 +175,7 @@ static void handleRoot() {
        "snd("+String(audio::isPlaying() ? "true" : "false")+");"
        "st();setInterval(st,5000);"
        "let t;function live(){clearTimeout(t);t=setTimeout(()=>{const f=new FormData(document.forms[0]);"
-       "fetch('/live',{method:'POST',body:new URLSearchParams({screen:f.get('screen'),vol:f.get('vol'),led:f.get('led'),ledon:f.get('ledon')?1:0,color:f.get('color'),color2:f.get('color2')})})},150)}"
+       "fetch('/live',{method:'POST',body:new URLSearchParams({screen:f.get('screen'),vol:f.get('vol'),led:f.get('led'),ledon:f.get('ledon')?1:0,color:f.get('color'),color2:f.get('color2'),lgroup:f.get('lgroup')})})},150)}"
        "function scan(){const s=$('#nets');s.innerHTML='<option>Scanning...</option>';fetch('/scan').then(r=>r.json()).then(a=>{"
        "s.innerHTML='<option value=\"\">Choose a network...</option>'+a.map(n=>'<option>'+n.replace(/</g,'&lt;')+'</option>').join('')})}"
        "</script></main></body></html>";
@@ -217,6 +220,7 @@ static void handleSave() {
   parseColor(server.arg("color"), c.ledR, c.ledG, c.ledB);
   parseColor(server.arg("color2"), c.ledR2, c.ledG2, c.ledB2);
   c.ledCount = (uint16_t)constrain(server.arg("lcount").toInt(), 0, 1000);
+  if (server.hasArg("lgroup")) c.ledGroup = (uint8_t)constrain(server.arg("lgroup").toInt(), 1, 50);
   const String ap = server.arg("apass");
   if (ap.length() >= 4) cfgCopy(c.adminPass, sizeof c.adminPass, ap.c_str());
   c.sanitize();
@@ -249,6 +253,7 @@ static void handleLive() {
   c.ledOn = server.arg("ledon") == "1";
   parseColor(server.arg("color"), c.ledR, c.ledG, c.ledB);
   parseColor(server.arg("color2"), c.ledR2, c.ledG2, c.ledB2);
+  if (server.hasArg("lgroup")) c.ledGroup = (uint8_t)constrain(server.arg("lgroup").toInt(), 1, 50);
   pending = c; havePending = true;
   server.send(204);
 }

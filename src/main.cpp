@@ -25,7 +25,7 @@ SET_LOOP_TASK_STACK_SIZE(24 * 1024);
 static CRGB leds[LED_MAX];
 
 // Colour/brightness/length come from the settings (web UI). Only the first cfg.ledCount LEDs are lit.
-// Normal look: 3 LEDs primary, 3 LEDs secondary, repeating. On a score the whole strip flashes primary / secondary,
+// Normal look: cfg.ledGroup LEDs primary, cfg.ledGroup LEDs secondary, repeating (3 by default, 1 = every other LED). On a score the whole strip flashes primary / secondary,
 // 1 second each, for 10 seconds, then goes back to the normal look.
 static const uint32_t CELEBRATE_MS = 10000, CELEBRATE_STEP_MS = 1000;
 static volatile bool celebrating = false; static volatile uint32_t celebrateAt = 0;
@@ -37,7 +37,10 @@ static void renderLeds() {
   const CRGB a(cfg.ledR, cfg.ledG, cfg.ledB), b(cfg.ledR2, cfg.ledG2, cfg.ledB2);
   fill_solid(leds, LED_MAX, CRGB::Black);
   if (celebrating) fill_solid(leds, cfg.ledCount, ((millis() - celebrateAt) / CELEBRATE_STEP_MS) % 2 ? b : a);
-  else for (int i = 0; i < cfg.ledCount && i < LED_MAX; i++) leds[i] = ((i / 3) % 2 == 0) ? a : b;
+  else {
+    const int grp = cfg.ledGroup < 1 ? 1 : cfg.ledGroup;
+    for (int i = 0; i < cfg.ledCount && i < LED_MAX; i++) leds[i] = ((i / grp) % 2 == 0) ? a : b;
+  }
   FastLED.show();
   if (ledMu) xSemaphoreGive(ledMu);
 }

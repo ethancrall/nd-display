@@ -65,6 +65,7 @@ struct Config {
   uint8_t  ledBright, ledR, ledG, ledB;      // primary colour
   uint8_t  ledR2, ledG2, ledB2;               // secondary colour
   uint16_t ledCount;
+  uint8_t  ledGroup;                         // how many LEDs in a row share one colour in the alternating pattern
 
   Config() { defaults(); }
 
@@ -81,6 +82,7 @@ struct Config {
     ledR = 0x0C; ledG = 0x23; ledB = 0x40;      // primary: Notre Dame navy  #0C2340
     ledR2 = 0xC9; ledG2 = 0x97; ledB2 = 0x00;   // secondary: Notre Dame gold #C99700
     ledCount = 33;
+    ledGroup = 3;
   }
 
   static uint16_t clampU(uint16_t v, uint16_t lo, uint16_t hi) { return v < lo ? lo : v > hi ? hi : v; }
@@ -97,6 +99,7 @@ struct Config {
     nextSecs = clampU(nextSecs, 3, 300);
     rankSecs = clampU(rankSecs, 3, 300);
     ledCount = clampU(ledCount, 1, LED_MAX);
+    ledGroup = (uint8_t)clampU(ledGroup, 1, 50);
     if (volume > 100) volume = 100;
     if (screenBright < 10) screenBright = 10;   // never let the screen go fully dark by accident
   }
@@ -135,6 +138,7 @@ struct Config {
     ledR = p.getUChar("ledr", ledR); ledG = p.getUChar("ledg", ledG); ledB = p.getUChar("ledb", ledB);
     ledR2 = p.getUChar("ledr2", ledR2); ledG2 = p.getUChar("ledg2", ledG2); ledB2 = p.getUChar("ledb2", ledB2);
     ledCount = p.getUShort("lcount", ledCount);
+    ledGroup = p.getUChar("lgroup", ledGroup);
     p.end();
     sanitize();
   }
@@ -154,6 +158,7 @@ struct Config {
     p.putUChar("ledr", ledR); p.putUChar("ledg", ledG); p.putUChar("ledb", ledB);
     p.putUChar("ledr2", ledR2); p.putUChar("ledg2", ledG2); p.putUChar("ledb2", ledB2);
     p.putUShort("lcount", ledCount);
+    p.putUChar("lgroup", ledGroup);
     p.end();
   }
 
