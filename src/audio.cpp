@@ -44,7 +44,7 @@ static bool codecInit() {
   ok &= es(0x13, 0x10);                       // output drive on
   ok &= es(0x1C, 0x6A);
   ok &= es(0x37, 0x08);                       // DAC equalizer bypass
-  ok &= es(0x32, 0xBF);                       // DAC volume (0xBF = 0 dB)
+  ok &= es(0x32, 0xC5);                       // DAC volume: 0xBF = 0 dB, 0.5 dB per step -> 0xC5 = +3 dB (clips are normalised to leave room, see make_audio.py)
   return ok;
 }
 

@@ -244,7 +244,7 @@ Notes:
 ```
 python tools/make_audio.py path/to/clip.mp3 --start 0 --seconds 12
 ```
-Converts the clip to 16 kHz mono and writes `src/audio_clip.h`. It needs `ffmpeg`. Each second of audio uses about 32 KB of flash (12 seconds is about 375 KB, a full minute is about 1.9 MB). The maximum is 90 seconds. Use audio you have the right to use.
+Converts the clip to 16 kHz mono and writes `src/audio_clip.h`. It needs `ffmpeg`. Each second of audio uses about 32 KB of flash (12 seconds is about 375 KB, a full minute is about 1.9 MB). The maximum is 90 seconds. The firmware runs the speaker codec at +3 dB, and the script leaves room for it. It also removes bass below 300 Hz (`--hp 0` keeps it): a small speaker cannot play it, and it only wastes volume headroom. For quiet or spiky material (speech, a solo instrument) `--drive 1.5` raises the average level further by soft-clipping the peaks; do not use it on dense music such as a marching band, it sounds crunchy. A small 1 W speaker is still quiet; point it at an opening in the case rather than at a closed wall. Use audio you have the right to use.
 
 ### Slideshow photos
 Put `.jpg`, `.png` or `.webp` pictures of your team in the `splash/` folder, then:
