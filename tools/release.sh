@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Publishes the current firmware as a GitHub Release that the display installs by itself.
 #   1. bump FW_VERSION in src/version.h (e.g. "1.0.1")        2. tools/release.sh        (needs: pio, gh logged in with `gh auth login`)
-# Optional: REPO=user/repo  NOTES="what changed"  tools/release.sh
+# Release notes are generated automatically: one bullet per commit subject since the previous release (oldest first).
+# Optional: REPO=user/repo  NOTES="custom notes (replaces the generated list)"  tools/release.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
 BUILD=$(sed -n 's/^#define FW_VERSION[[:space:]]*"\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)".*/\1/p' src/version.h)
@@ -17,5 +18,23 @@ if [ -f src/secrets.h ]; then
 fi
 if command -v sha256sum >/dev/null; then SHA=$(sha256sum "$BIN" | cut -d' ' -f1); else SHA=$(shasum -a 256 "$BIN" | cut -d' ' -f1); fi
 mkdir -p dist && cp "$BIN" dist/firmware.bin && echo "$BUILD $SHA" > dist/version.txt
-gh release create "v$BUILD" dist/firmware.bin dist/version.txt --repo "$REPO" --title "v$BUILD" --notes "${NOTES:-Version $BUILD}" --latest
+
+# ---- release notes: commit subjects since the previous release's tag
+if [ -z "${NOTES:-}" ]; then
+  PREV=$(gh release list --repo "$REPO" --exclude-drafts --limit 1 --json tagName -q '.[0].tagName' 2>/dev/null || true)
+  if [ -n "$PREV" ]; then
+    git fetch --tags --quiet 2>/dev/null || true
+    if git rev-parse -q --verify "refs/tags/$PREV" >/dev/null; then
+      NOTES=$(git log "$PREV..HEAD" --no-merges --reverse --pretty='- %s')
+    else
+      echo "Note: tag $PREV not found locally, using a generic release note."
+    fi
+  fi
+  [ -n "${NOTES:-}" ] || NOTES="Version $BUILD"
+fi
+if [ -n "$(git status --porcelain --untracked-files=no 2>/dev/null)" ] || [ -n "$(git log '@{u}..HEAD' --oneline 2>/dev/null)" ]; then
+  echo "Warning: uncommitted or unpushed changes. The release is tagged on GitHub, so commit and push first or the notes will not match."
+fi
+echo "Release notes for v$BUILD:"; echo "$NOTES"
+gh release create "v$BUILD" dist/firmware.bin dist/version.txt --repo "$REPO" --title "v$BUILD" --notes "$NOTES" --latest
 echo "Published v$BUILD. The display picks it up within about 6 hours (or use 'Check for updates now' on its settings page)."
