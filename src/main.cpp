@@ -1,4 +1,4 @@
-// Notre Dame score display - live game if one is on, otherwise the next game.
+// NCAA football display (Notre Dame by default; any team via the settings page) - live game if one is on, otherwise the next game.
 #include <Arduino.h>
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
@@ -201,12 +201,15 @@ enum class Mode : uint8_t { None, Live, Final, Rotate, RankOnly, Countdown };
 static Mode mode = Mode::None;
 static espn::GameState nextGame;
 static espn::Rankings ranks; static bool haveRanks = false; static uint32_t ranksAt = 0;
-static bool rotShowNext = true; static uint32_t rotAt = 0;
+static uint8_t rotSlot = 0; static uint32_t rotAt = 0;           // rotation slot: 0 next game, 1 rankings, 2 news
+static espn::News news; static bool haveNews = false; static uint32_t newsAt = 0; static bool newsDue = true;
 static bool forceRefresh = false; static time_t finalUntil = 0;
 static char finishEvent[16] = ""; static time_t finishTime = 0;
 static time_t postEnd = 0; static int postEndYear = 0;
-// Off-season: ND's first game of the coming season (checked once a day) and whether the AP preseason poll is up.
-static espn::GameState ndFirst; static long ndCheckedDay = -1; static bool previewPollFresh = false;
+// Off-season: the selected team's first game of the coming season (checked once a day) and whether the AP preseason poll is up.
+static espn::GameState teamFirst; static long teamCheckedDay = -1; static bool previewPollFresh = false;
+static const uint32_t NEWS_TTL_MS = 45UL * 60UL * 1000UL;        // news is re-downloaded every 45 min (and once at boot)
+static const uint32_t NEWS_RETRY_MS = 5UL * 60UL * 1000UL;       // ...or after 5 min when a download failed
 static const uint32_t RANKS_TTL_MS = 6UL * 3600UL * 1000UL;   // rotation timings: cfg.nextSecs / cfg.rankSecs
 
 // ~4 tiny requests (<1 KB each): status, situation, and each team's score.
@@ -296,6 +299,24 @@ static bool fetchRankings(bool apOnly = false) {
   return true;
 }
 
+// Team news from ESPN's news feed. getJson() holds NetBusy, so the loading slideshow is paused while this downloads;
+// the caller (newsTick) never calls it while a countdown photo is on screen. The filter keeps only what the screen needs.
+static bool fetchNews() {
+  JsonDocument filter, doc; char url[160];
+  filter["articles"][0]["headline"] = true;
+  filter["articles"][0]["description"] = true;
+  filter["articles"][0]["published"] = true;
+  filter["articles"][0]["categories"][0]["teamId"] = true;
+  snprintf(url, sizeof url, "%s/news?team=%s&limit=12", BASE, cfg.teamId);
+  if (!getJson(url, doc, filter)) return false;
+  const char* tn = teamNameFromId(cfg.teamId);
+  espn::News N;
+  haveNews = espn::parseNews(doc.as<JsonVariantConst>(), cfg.teamId, tn, time(nullptr), N);
+  if (haveNews) news = N;
+  nlogf("[news] %d stories (%d team-specific)\n", haveNews ? N.n : 0, N.specific);
+  return true;
+}
+
 // ESPN's postseason end date (e.g. 2027-01-28) for the season that began in `seasonYear`.
 static time_t seasonPostEnd(int seasonYear) {
   if (postEnd && postEndYear == seasonYear) return postEnd;
@@ -318,7 +339,7 @@ static bool seasonIsOngoing(time_t now) {
   return espn::seasonOngoing(M, today, Y, now, pe);
 }
 
-// Plays the sound when ND's score goes up. The first look at a game (including after a reboot in mid-game) only
+// Plays the sound when the selected team's score goes up. The first look at a game (including after a reboot in mid-game) only
 // remembers the score; a score that goes down (a review) is remembered too, silently.
 static char scoreEvent[16] = ""; static int lastTeamScore = -1;
 static void checkScore(const espn::GameState& g) {
@@ -357,7 +378,7 @@ static void refresh() {
 
   nextGame = P.nextPre;
   const bool ongoing = seasonIsOngoing(now);
-  if (ongoing) { ndFirst = espn::GameState(); ndCheckedDay = -1; previewPollFresh = false; }
+  if (ongoing) { teamFirst = espn::GameState(); teamCheckedDay = -1; previewPollFresh = false; }
   if (ongoing) {
     if (!haveRanks || millis() - ranksAt > RANKS_TTL_MS) {
       if (!haveRanks) drawMessage("Loading rankings...");   // first load only; a periodic reload keeps the current screen up
@@ -366,21 +387,21 @@ static void refresh() {
     }
     mode = nextGame.valid() ? Mode::Rotate : Mode::RankOnly;
   } else {
-    // Off-season. Once a day, look for ND's first game of the coming season (this calendar year's schedule).
+    // Off-season. Once a day, look for the team's first game of the coming season (this calendar year's schedule).
     struct tm lt; localtime_r(&now, &lt);
     const long today = espn::daysFromCivil(lt.tm_year + 1900, lt.tm_mon + 1, lt.tm_mday);
-    if (ndCheckedDay != today) {
+    if (teamCheckedDay != today) {
       char suffix[24]; snprintf(suffix, sizeof suffix, "?season=%d", lt.tm_year + 1900);
       espn::Picks N;
       if (fetchSchedule(suffix, N, filter)) {
-        ndCheckedDay = today;                       // a failed request is retried on the next refresh
-        ndFirst = N.nextPre;                        // invalid (no game) when ESPN has not posted one yet
+        teamCheckedDay = today;                       // a failed request is retried on the next refresh
+        teamFirst = N.nextPre;                        // invalid (no game) when ESPN has not posted one yet
         previewPollFresh = false;
-        nlogf("[offseason] ND first game of %d: %s (start %ld)\n", lt.tm_year + 1900,
-                      ndFirst.valid() ? ndFirst.eventId : "not posted", (long)ndFirst.start);
+        nlogf("[offseason] first game of %d: %s (start %ld)\n", lt.tm_year + 1900,
+                      teamFirst.valid() ? teamFirst.eventId : "not posted", (long)teamFirst.start);
       } else nlogf("[offseason] next-season check failed: %s\n", errBuf);
     }
-    if (espn::inPreviewWindow(now, ndFirst.start)) {
+    if (espn::inPreviewWindow(now, teamFirst.start)) {
       // Last week before kickoff: NEXT GAME <-> AP preseason poll (when ESPN has published it).
       if (!previewPollFresh) {
         if (splash::active) drawMessage("Loading rankings...");   // otherwise keep showing the current screen
@@ -389,7 +410,7 @@ static void refresh() {
         else nlogln("[offseason] no AP preseason poll yet; showing the game only");
         previewPollFresh = haveRanks;               // otherwise retried on the next refresh (10 min)
       }
-      nextGame = ndFirst;
+      nextGame = teamFirst;
       mode = Mode::Rotate;
     } else {
       mode = Mode::Countdown;
@@ -404,8 +425,8 @@ static void showCountdown() {
   const long today = espn::daysFromCivil(Y, lt.tm_mon + 1, lt.tm_mday);
   long kick = espn::week0Saturday(Y);
   if (kick < today) { Y++; kick = espn::week0Saturday(Y); }
-  if (ndFirst.valid() && ndFirst.start > now) {      // ND's posted opener beats the Labor Day estimate
-    struct tm gt; localtime_r(&ndFirst.start, &gt);
+  if (teamFirst.valid() && teamFirst.start > now) {      // the team's posted opener beats the Labor Day estimate
+    struct tm gt; localtime_r(&teamFirst.start, &gt);
     Y = gt.tm_year + 1900; kick = espn::daysFromCivil(Y, gt.tm_mon + 1, gt.tm_mday);
   }
   char label[20], date[24];
@@ -418,7 +439,8 @@ static void showCountdown() {
 static const char* modeName() {
   switch (mode) {
     case Mode::Live: return "Live game";   case Mode::Final: return "Final score";
-    case Mode::Rotate: return "Next game + rankings";  case Mode::RankOnly: return "Rankings";
+    case Mode::Rotate: return haveNews ? "Next game, rankings, news" : "Next game + rankings";
+    case Mode::RankOnly: return haveNews ? "Rankings + news" : "Rankings";
     case Mode::Countdown: return "Countdown";  default: return "Starting";
   }
 }
@@ -441,6 +463,16 @@ static int cdOrder[32]; static int cdM = 0, cdPos = -1;   // cdPos: -1 = not sta
 static uint32_t cdAt = 0;
 static const uint32_t CD_SHOW_MS = 10000UL;
 
+// Rotation slots (Rotate / RankOnly modes): 0 next game, 1 rankings, 2 news. A slot is used only when it has something to show.
+static bool slotOk(int sl) {
+  switch (sl) { case 0: return mode == Mode::Rotate && nextGame.valid(); case 1: return haveRanks; default: return haveNews; }
+}
+static int effSlot() {                           // the current slot, or the first one that has content
+  if (slotOk(rotSlot)) return rotSlot;
+  for (int k = 0; k < 3; k++) if (slotOk(k)) return k;
+  return -1;
+}
+
 static void render() {
   splash::stop();                                // first real screen: end the loading slideshow
   char dstr[24], tstr[16];
@@ -449,14 +481,17 @@ static void render() {
     case Mode::Live:  drawLive(cur); break;
     case Mode::Final: drawFinal(cur); break;
     case Mode::Rotate:
-      if (rotShowNext || !haveRanks) { whenParts(nextGame, dstr, sizeof dstr, tstr, sizeof tstr); drawUpcoming(nextGame, dstr, tstr); }
-      else drawTop10(ranks);
-      break;
     case Mode::RankOnly:
-      if (haveRanks) drawTop10(ranks); else drawMessage("Rankings unavailable", errBuf);
+      switch (effSlot()) {
+        case 0: whenParts(nextGame, dstr, sizeof dstr, tstr, sizeof tstr); drawUpcoming(nextGame, dstr, tstr); break;
+        case 1: drawTop10(ranks); break;
+        case 2: drawNews(news, teamNameFromId(cfg.teamId), time(nullptr)); break;
+        default: drawMessage("Rankings unavailable", errBuf);
+      }
       break;
     case Mode::Countdown:
       if (cdPos >= 0 && cdPos < cdM) break;       // a photo is up: do not interrupt it, the countdown comes round again
+      if (cdPos == cdM + 1 && haveNews) { drawNews(news, teamNameFromId(cfg.teamId), time(nullptr)); break; }
       showCountdown(); break;
     default: drawMessage("Loading...");
   }
@@ -470,13 +505,34 @@ static void cdShuffle() {
 }
 
 static void countdownTick() {
-  if (mode != Mode::Countdown || SPLASH_COUNT == 0) { cdPos = -1; return; }
+  if (mode != Mode::Countdown) { cdPos = -1; return; }
   if (cdPos < 0) { cdShuffle(); cdPos = cdM; cdAt = millis(); return; }   // render() just drew the countdown: it stays 10 s first
-  const uint32_t hold = cdPos < cdM ? splash::PHOTO_MS : CD_SHOW_MS;
+  if (cdPos == cdM + 1 && !haveNews) { cdPos = cdM + 2; cdAt = 0; }       // news vanished (team change): move on
+  const uint32_t hold = cdPos < cdM ? splash::PHOTO_MS : cdPos == cdM ? CD_SHOW_MS : cfg.newsSecs * 1000UL;
   if (millis() - cdAt < hold) return;
   cdAt = millis();
-  if (++cdPos > cdM) { cdShuffle(); cdPos = 0; }      // round finished: new order, start over with the photos
-  if (cdPos < cdM) splash::showPhoto(cdOrder[cdPos]); else showCountdown();
+  ++cdPos;                                            // order: countdown -> news -> photos (shuffled) -> countdown ...
+  if (cdPos == cdM + 1 && !haveNews) cdPos++;         // no news: skip it
+  if (cdPos > cdM + 1 || (cdPos == 0 && cdM == 0)) { cdShuffle(); cdPos = 0; }
+  if (cdM == 0 && cdPos == 0) cdPos = cdM;           // no photos: straight back to the countdown
+  if (cdPos < cdM) splash::showPhoto(cdOrder[cdPos]);
+  else if (cdPos == cdM) showCountdown();
+  else drawNews(news, teamNameFromId(cfg.teamId), time(nullptr));
+}
+
+// Downloads the team news at boot and then every 45 minutes (5 min after a failed try). Only while a rotating / countdown
+// mode is up: never during a live game or a final-score screen, and never while a countdown photo is on screen.
+static bool clockOk();
+static void newsTick() {
+  if (!clockOk() || mode == Mode::None || mode == Mode::Live || mode == Mode::Final) return;
+  if (mode == Mode::Countdown && cdPos >= 0 && cdPos < cdM) return;
+  if (!newsDue && millis() - newsAt < NEWS_TTL_MS) return;
+  if (newsDue && newsAt && millis() - newsAt < NEWS_RETRY_MS) return;
+  newsAt = millis();
+  const bool ok = fetchNews();
+  newsDue = !ok;                                 // failed: try again in 5 min
+  if (!ok) nlogf("[news] fetch failed: %s\n", errBuf);
+  else if (mode == Mode::Rotate || mode == Mode::RankOnly) { if (!slotOk(rotSlot)) { rotSlot = 0; render(); } }
 }
 
 // ---------------------------------------------------------------- Wi-Fi
@@ -504,18 +560,18 @@ static bool tryConnect(int seconds, int attempt, bool verbose, bool seen) {
   return false;
 }
 
-// No usable network: broadcast our own ("ND-Display-Setup") with a settings page, and keep retrying the saved
+// No usable network: broadcast our own (SETUP_AP_SSID) with a settings page, and keep retrying the saved
 // network every 30 s so the display recovers by itself after e.g. a router restart. Returns once joined.
 static void runSetupMode() {
   splash::stop();                                // the setup instructions need the whole screen
   WiFi.mode(WIFI_AP_STA);
   const char* apPass = strlen(cfg.adminPass) >= 8 ? cfg.adminPass : "notredame";   // WPA2 needs 8+ characters
-  WiFi.softAP(ND_AP_SSID, apPass);
+  WiFi.softAP(SETUP_AP_SSID, apPass);
   delay(300);
   webui::startServer();
   webui::setAp(true);
-  nlogf("[wifi] setup mode: join \"%s\" (password %s) and open http://192.168.4.1\n", ND_AP_SSID, apPass);
-  drawSetup(ND_AP_SSID, apPass, "http://192.168.4.1");
+  nlogf("[wifi] setup mode: join \"%s\" (password %s) and open http://192.168.4.1\n", SETUP_AP_SSID, apPass);
+  drawSetup(SETUP_AP_SSID, apPass, "http://192.168.4.1");
   uint32_t lastTry = millis();
   for (;;) {
     delay(250); g_beat++;                 // waiting for the person to enter Wi-Fi details is not a hang
@@ -534,7 +590,7 @@ static void runSetupMode() {
 static void connectOrSetup() {
   WiFi.mode(WIFI_STA);
   WiFi.setSleep(false);
-  WiFi.setHostname(ND_HOSTNAME);
+  WiFi.setHostname(DEVICE_HOSTNAME);
   if (cfg.ssid[0]) {
     nlogf("\n[wifi] SSID \"%s\" (len %d), password len %d\n", cfg.ssid, (int)strlen(cfg.ssid), (int)strlen(cfg.wifiPass));
     drawMessage("Scanning Wi-Fi...");
@@ -575,18 +631,18 @@ static void applyPending() {
   if (!webui::takePending(n)) return;
   const bool team = strcmp(n.teamId, cfg.teamId) != 0;
   const bool tz = strcmp(n.tz, cfg.tz) != 0;
-  const bool timing = n.nextSecs != cfg.nextSecs || n.rankSecs != cfg.rankSecs;
+  const bool timing = n.nextSecs != cfg.nextSecs || n.rankSecs != cfg.rankSecs || n.newsSecs != cfg.newsSecs;
   cfg = n;
   lcd.setBrightness(cfg.screenBright);
   audio::setVolume(cfg.volume);
   applyLeds();
   if (tz) { setenv("TZ", cfg.tz, 1); tzset(); }
   if (team) {                                   // different team: forget everything tied to the old one
-    mode = Mode::None; finishEvent[0] = 0; finishTime = 0; haveRanks = false; ranksAt = 0;
-    ndFirst = espn::GameState(); ndCheckedDay = -1; previewPollFresh = false;
+    mode = Mode::None; finishEvent[0] = 0; finishTime = 0; haveRanks = false; ranksAt = 0; haveNews = false; newsDue = true; newsAt = 0;
+    teamFirst = espn::GameState(); teamCheckedDay = -1; previewPollFresh = false;
     forceRefresh = true;
     drawMessage("Loading game...");
-  } else if (tz || timing) { rotShowNext = true; rotAt = millis(); render(); }
+  } else if (tz || timing) { rotSlot = 0; rotAt = millis(); render(); }
 }
 
 void setup() {
@@ -617,7 +673,7 @@ void setup() {
   webui::startServices();                        // OTA + nd-display.local
   configTzTime(cfg.tz, NTP1, NTP2, NTP3);
   {
-    char url[48]; snprintf(url, sizeof url, "%s.local  (%s)", ND_HOSTNAME, WiFi.localIP().toString().c_str());
+    char url[48]; snprintf(url, sizeof url, "%s.local  (%s)", DEVICE_HOSTNAME, WiFi.localIP().toString().c_str());
     nlogf("[web] settings page: http://%s\n", url);
     drawMessage("Settings page at", url);        // small status line on the loading screen
   }
@@ -669,20 +725,26 @@ void loop() {
     const Mode before = mode;
     STAGE("loop: refresh");
     refresh();
-    if (before != Mode::Rotate || mode != Mode::Rotate) rotShowNext = true;
+    if (before != mode || (mode != Mode::Rotate && mode != Mode::RankOnly)) rotSlot = 0;
     rotAt = millis();
     STAGE("loop: render");
     render();
   }
-  // rotate NEXT GAME <-> RANKINGS (durations from the settings page)
-  const uint32_t holdMs = (rotShowNext ? cfg.nextSecs : cfg.rankSecs) * 1000UL;
-  if (mode == Mode::Rotate && haveRanks && millis() - rotAt > holdMs) {
-    rotShowNext = !rotShowNext; rotAt = millis(); render();
+  // rotate NEXT GAME -> RANKINGS -> NEWS (durations from the settings page; empty slots are skipped)
+  if (mode == Mode::Rotate || mode == Mode::RankOnly) {
+    const int cur_ = effSlot();
+    const uint32_t holdMs = (cur_ == 0 ? cfg.nextSecs : cur_ == 1 ? cfg.rankSecs : cfg.newsSecs) * 1000UL;
+    int nok = 0; for (int k = 0; k < 3; k++) nok += slotOk(k);
+    if (cur_ >= 0 && nok > 1 && millis() - rotAt > holdMs) {
+      int k = cur_; do { k = (k + 1) % 3; } while (!slotOk(k));
+      rotSlot = (uint8_t)k; rotAt = millis(); render();
+    }
   }
+  newsTick();
   STAGE("loop: updater");
   updater::tick(mode == Mode::Live || audio::isPlaying(), clockOk());
   if (clockOk() && millis() - lastGoodFetch > 6UL * 3600UL * 1000UL) {   // no ESPN data for 6 h: restart is the cheapest fix
-    updater::notify("ND display restarting", "No ESPN data for 6 hours");
+    updater::notify("Football display restarting", "No ESPN data for 6 hours");
     delay(500); ESP.restart();
   }
   countdownTick();

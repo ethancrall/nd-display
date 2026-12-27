@@ -1,4 +1,6 @@
 // config.h - settings stored on the board (NVS flash), editable from the web UI without reflashing.
+// NOTE: the NVS namespace is "nd" (from the first, Notre Dame only version). Do not rename it: that would make every
+// board forget its saved settings on the next update.
 // Defaults come from secrets.h, so a fresh board behaves like before until something is saved.
 #pragma once
 #include <Arduino.h>
@@ -52,12 +54,12 @@ inline void cfgCopy(char* dst, size_t n, const char* src) {
 struct Config {
   char ssid[33];       // Wi-Fi network
   char wifiPass[65];
-  char teamId[12];     // ESPN team id (87 = Notre Dame)
+  char teamId[12];     // ESPN team id (87 = Notre Dame, the default; change it on the web page)
   char tz[64];         // POSIX time-zone string
   char adminPass[33];  // web UI + OTA password (user name is "admin")
   char updateRepo[64]; // GitHub "user/repo" that publishes firmware releases
   char ntfy[48];       // ntfy.sh topic for phone alerts
-  uint16_t nextSecs, rankSecs;         // seconds on NEXT GAME / on the rankings in the rotation
+  uint16_t nextSecs, rankSecs, newsSecs;   // seconds on NEXT GAME / on the rankings / on the news in the rotation
   uint8_t  screenBright;               // 0-255 backlight
   uint8_t  volume;                     // 0-100 speaker volume
   bool     ledOn;
@@ -74,13 +76,13 @@ struct Config {
     cfgCopy(teamId, sizeof teamId, TEAM_ID); cfgCopy(tz, sizeof tz, TZ_POSIX);
     cfgCopy(adminPass, sizeof adminPass, ADMIN_PASS);
     cfgCopy(updateRepo, sizeof updateRepo, UPDATE_REPO); cfgCopy(ntfy, sizeof ntfy, NTFY_TOPIC);
-    nextSecs = 12; rankSecs = 15;
+    nextSecs = 12; rankSecs = 15; newsSecs = 15;
     screenBright = 200;
     volume = 100;
     autoUpdate = true;
     ledOn = true; ledBright = 80;
-    ledR = 0x0C; ledG = 0x23; ledB = 0x40;      // primary: Notre Dame navy  #0C2340
-    ledR2 = 0xC9; ledG2 = 0x97; ledB2 = 0x00;   // secondary: Notre Dame gold #C99700
+    ledR = 0x0C; ledG = 0x23; ledB = 0x40;      // primary: Notre Dame navy  #0C2340 (default - pick your team's colors on the web page)
+    ledR2 = 0xC9; ledG2 = 0x97; ledB2 = 0x00;   // secondary: Notre Dame gold #C99700 (default)
     ledCount = 33;
     ledGroup = 3;
   }
@@ -98,6 +100,7 @@ struct Config {
     if (strlen(tz) < 3) cfgCopy(tz, sizeof tz, TZ_POSIX);
     nextSecs = clampU(nextSecs, 3, 300);
     rankSecs = clampU(rankSecs, 3, 300);
+    newsSecs = clampU(newsSecs, 3, 300);
     ledCount = clampU(ledCount, 1, LED_MAX);
     ledGroup = (uint8_t)clampU(ledGroup, 1, 50);
     if (volume > 100) volume = 100;
@@ -131,6 +134,7 @@ struct Config {
     str("apass", adminPass, sizeof adminPass);
     str("repo", updateRepo, sizeof updateRepo); str("ntfy", ntfy, sizeof ntfy);
     nextSecs = p.getUShort("nexts", nextSecs);   rankSecs = p.getUShort("ranks", rankSecs);
+    newsSecs = p.getUShort("newss", newsSecs);
     screenBright = p.getUChar("screen", screenBright);
     volume = p.getUChar("vol", volume);
     autoUpdate = p.getBool("autoupd", autoUpdate);
@@ -150,7 +154,7 @@ struct Config {
     p.putString("team", teamId); p.putString("tz", tz);
     p.putString("apass", adminPass);
     p.putString("repo", updateRepo); p.putString("ntfy", ntfy);
-    p.putUShort("nexts", nextSecs); p.putUShort("ranks", rankSecs);
+    p.putUShort("nexts", nextSecs); p.putUShort("ranks", rankSecs); p.putUShort("newss", newsSecs);
     p.putUChar("screen", screenBright);
     p.putUChar("vol", volume);
     p.putBool("autoupd", autoUpdate);

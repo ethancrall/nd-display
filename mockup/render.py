@@ -76,6 +76,41 @@ def top10():
     d.line([(240,62),(240,306)], fill=LINE)
     return im
 
+def wrap(d, s, px, maxw, lines):
+    f=font(px); words=s.split(); out=[]; cur=""
+    for i,w in enumerate(words):
+        t=(cur+" "+w).strip()
+        if d.textlength(t,font=f)<=maxw: cur=t; continue
+        out.append(cur); cur=w
+        if len(out)==lines: break
+    else:
+        out.append(cur); cur=""
+    if cur or len(out)>lines:      # cut: ellipsis on the last line
+        l=out[lines-1]
+        while d.textlength(l+"...",font=f)>maxw: l=l[:-1]
+        out=out[:lines-1]+[l.rstrip()+"..."]
+    return out[:lines]
+
+def news():
+    im,d=new()
+    text(d,(24,24),"NOTRE DAME NEWS",F12,GRAY,"lm"); d.line([(0,46),(W,46)], fill=LINE)
+    items=[("Betting lines for the CFP quarterfinals: Georgia, Notre Dame overwhelming favorites",
+            "2h",True),
+           ("Irish prepare for the Cotton Bowl with a full week of practices in South Bend",
+            "1d",True),
+           ("2026 College Football Playoff and bowl game schedule: When and where to watch",
+            "4d",False)]
+    y=58; LH=24; X=40; Wd=456-X
+    for hl,sm,spec in items:
+        h=wrap(d,hl,F9,Wd,2); s_=[sm]
+        hh=len(h)*LH+(LH-2)
+        if y+hh>312: break
+        d.rectangle([24,y+3,27,y+hh-4], fill=GOLD if spec else LINE)
+        for k,l in enumerate(h): text(d,(X,y+k*LH),l,F9,WHITE,"lt")
+        text(d,(X,y+len(h)*LH-2),s_[0],F9,GRAY,"lt")
+        y+=hh+14
+    return im
+
 def countdown():
     im,d=new()
     text(d,(24,24),"2027 SEASON",F12,GRAY,"lm"); d.line([(0,46),(W,46)], fill=LINE)
@@ -84,10 +119,10 @@ def countdown():
     return im
 
 out=sys.argv[1] if len(sys.argv)>1 else "."
-for n,f in (("live",live),("upcoming",upcoming),("final",final),("top10",top10),("countdown",countdown)):
+for n,f in (("live",live),("upcoming",upcoming),("final",final),("top10",top10),("countdown",countdown),("news",news)):
     f().save(os.path.join(out,f"mockup_{n}.png"))
 # contact sheet
-names=["live","upcoming","final","top10","countdown"]
+names=["live","upcoming","final","top10","countdown","news"]
 sheet=Image.new("RGB",(W*2+30,H*3+40),(30,30,30))
 for i,n in enumerate(names):
     sheet.paste(Image.open(os.path.join(out,f"mockup_{n}.png")),(10+(i%2)*(W+10),10+(i//2)*(H+10)))

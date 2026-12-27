@@ -140,6 +140,62 @@ static void drawCountdown(long days, const char* label, const char* dateText) {
 
 #include "splash.h"   // loading-screen pictures; needs txt() and the colours above
 
+// ---- team news: headlines + how long ago each was posted, no pictures. Mirrors mockup/render.py news().
+// Word-wraps `s` into at most maxLines lines of maxW pixels; the last line ends in "..." if the text was cut. Returns the line count.
+static int wrapText(const char* s, int maxW, int maxLines, char lines[][64]) {
+  int n = 0; const char* p = s;
+  while (*p == ' ') p++;
+  while (*p && n < maxLines) {
+    size_t len = 0, lastSpace = 0; char buf[64];
+    while (p[len] && len < 62) {                      // longest prefix that fits
+      buf[len] = p[len]; buf[len + 1] = 0;
+      if (gfx->textWidth(buf) > maxW) break;
+      if (p[len] == ' ') lastSpace = len;
+      len++;
+    }
+    if (p[len] == ' ') lastSpace = len;
+    if (p[len] && lastSpace > 0) len = lastSpace;     // break at a space unless one long word fills the line
+    if (len == 0) len = 1;
+    memcpy(lines[n], p, len); lines[n][len] = 0;
+    p += len; while (*p == ' ') p++;
+    if (!*p || n == maxLines - 1) {
+      if (*p) {                                       // cut: shorten the last line until "..." fits
+        size_t l = strlen(lines[n]);
+        while (l > 0 && l > 58) l--;                  // room for "..." in the 64-byte line
+        for (;; l--) { snprintf(buf, sizeof buf, "%.*s...", (int)l, lines[n]); if (l == 0 || gfx->textWidth(buf) <= maxW) break; }
+        memcpy(lines[n], buf, strlen(buf) + 1);
+      }
+      n++; break;
+    }
+    n++;
+  }
+  return n;
+}
+
+static void drawNews(const espn::News& N, const char* teamName, time_t now) {
+  char hdr[40];
+  snprintf(hdr, sizeof hdr, "%s NEWS", teamName && teamName[0] ? teamName : "TEAM");
+  for (char* c = hdr; *c; c++) *c = toupper((unsigned char)*c);
+  startScreen(hdr);
+  gfx->setFont(fontOf(F9)); gfx->setTextSize(1.0f);
+  const int LH = 24, X = 40, W = 456 - X;
+  int y = 58;
+  for (int i = 0; i < N.n; i++) {
+    char hl[3][64], age[16];
+    gfx->setFont(fontOf(F9));
+    const int nh = wrapText(N.it[i].headline, W, 2, hl);
+    espn::fmtAge(N.it[i].published, now, age, sizeof age);
+    const bool ns = age[0] != 0;
+    int h = nh * LH + (ns ? LH - 2 : 0);
+    if (y + h > 312) break;                           // never draw half a story
+    gfx->fillRect(24, y + 3, 4, h - 6, N.it[i].specific ? GOLD : LINEC);
+    for (int k = 0; k < nh; k++) txt(hl[k], X, y + k * LH, F9, WHT, textdatum_t::top_left);
+    if (ns) txt(age, X, y + nh * LH - 2, F9, GRY, textdatum_t::top_left);
+    y += h + 14;
+  }
+  display_push();
+}
+
 static void drawMessage(const char* a, const char* b = "") {
   if (splash::active) { splash::setStatus(a, b); return; }   // loading screen is up: just update its small status line
   gfx->fillScreen(0);

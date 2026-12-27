@@ -17,8 +17,9 @@
 #include "teams.h"
 #include "audio.h"
 
-#define ND_HOSTNAME "nd-display"
-#define ND_AP_SSID  "ND-Display-Setup"
+// Kept from the first (Notre Dame only) version so existing displays, QR codes and notes keep working:
+#define DEVICE_HOSTNAME "nd-display"          // http://nd-display.local
+#define SETUP_AP_SSID   "ND-Display-Setup"    // the board's own Wi-Fi in setup mode
 
 namespace webui {
 
@@ -53,7 +54,7 @@ static String esc(const char* s) {
 static bool authed() {
   if (apMode || !cfg.adminPass[0]) return true;          // setup network is already password protected
   if (server.authenticate("admin", cfg.adminPass)) return true;
-  server.requestAuthentication(BASIC_AUTH, "ND Display");
+  server.requestAuthentication(BASIC_AUTH, "NCAA Football Display");
   return false;
 }
 
@@ -86,8 +87,8 @@ static String pageHead(const char* title) {
 // ---------------------------------------------------------------- pages
 static void handleRoot() {
   if (!authed()) return;
-  String p = pageHead("ND Display");
-  p += "<h1>Notre Dame <b>Display</b></h1>";
+  String p = pageHead("NCAA Football Display");
+  p += "<h1>NCAA Football <b>Display</b></h1>";
   if (server.hasArg("saved")) p += "<div class=ok>Saved.</div>";
   if (apMode) p += "<div class=warn>Setup mode: choose your home Wi-Fi below, then press Save. The display will restart and join it.</div>";
   else if (!strcmp(cfg.adminPass, "notredame")) p += "<div class=warn>The admin password is still the default. Set a new one under Security.</div>";
@@ -134,7 +135,7 @@ static void handleRoot() {
   { const char* tn = teamNameFromId(cfg.teamId); p += esc(tn ? tn : cfg.teamId); }
   p += "\"><datalist id=teams>";
   for (int i = 0; i < TEAM_COUNT; i++) { p += "<option value=\""; p += esc(TEAMS[i].name); p += "\">"; }
-  p += "</datalist><small>Start typing a team name (Notre Dame, Tennessee, Wake Forest...) and pick it from the list. "
+  p += "</datalist><small>Start typing the name of any FBS team (Notre Dame is the default; try Tennessee, Wake Forest, Georgia...) and pick it from the list. "
        "A team outside the list can be entered as its ESPN id number.</small></label>";
   p += "<label><span>Time zone</span><select name=tz>";
   bool known = false;
@@ -145,7 +146,8 @@ static void handleRoot() {
   p += "<option value=custom"; if (!known) p += " selected"; p += ">Custom (POSIX string below)</option></select>";
   p += "<input name=tzc style='margin-top:6px' value=\""; p += esc(cfg.tz); p += "\"></label>";
   p += "<label><span>Next game screen (seconds)</span><input type=number name=nexts min=3 max=300 value="; p += cfg.nextSecs; p += "></label>";
-  p += "<label><span>Rankings screen (seconds)</span><input type=number name=ranks min=3 max=300 value="; p += cfg.rankSecs; p += "></label></section>";
+  p += "<label><span>Rankings screen (seconds)</span><input type=number name=ranks min=3 max=300 value="; p += cfg.rankSecs; p += "></label>";
+  p += "<label><span>News screen (seconds)</span><input type=number name=newss min=3 max=300 value="; p += cfg.newsSecs; p += "></label></section>";
 
   p += "<section><h2>Wi-Fi</h2><label><span>Network name</span><input name=ssid id=ssid autocapitalize=off value=\"";
   p += esc(cfg.ssid); p += "\"></label><div class=row><button type=button class=alt onclick=scan()>Scan for networks</button>"
@@ -159,7 +161,7 @@ static void handleRoot() {
 
   p += "<button type=submit>Save</button></form>";
 
-  p += "<section><h2>Maintenance</h2><div class=row><a class='btn alt' href=/log>Live log</a><a class='btn alt' href=/update>Upload firmware</a><a class='btn alt' href=/firmware.bin download=nd-display-firmware.bin>Download firmware</a>"
+  p += "<section><h2>Maintenance</h2><div class=row><a class='btn alt' href=/log>Live log</a><a class='btn alt' href=/update>Upload firmware</a><a class='btn alt' href=/firmware.bin download=football-display-firmware.bin>Download firmware</a>"
        "<form method=post action=/reboot style='margin:0'><button class=alt>Restart</button></form></div>"
        "<form method=post action=/reset style='margin-top:10px' onsubmit=\"return confirm('Erase all saved settings and restart?')\">"
        "<button class=danger>Factory reset</button><small>Back to the built-in defaults (Wi-Fi from secrets.h).</small></form></section>";
@@ -168,7 +170,7 @@ static void handleRoot() {
        "const $=s=>document.querySelector(s);"
        "function st(){fetch('/status').then(r=>r.json()).then(j=>{const m={Showing:j.mode,Detail:j.game,Rankings:j.ranks,"
        "'Last update':j.updated<0?'-':j.updated+' s ago',Problem:j.error||'none',Network:j.ssid+' ('+j.rssi+' dBm)',Address:j.ip+' / "
-       ND_HOSTNAME ".local',Team:j.team,Uptime:Math.floor(j.uptime/60)+' min','Free memory':Math.round(j.heap/1024)+' KB',Firmware:j.fw,Updates:j.upd};snd(!!j.playing);"
+       DEVICE_HOSTNAME ".local',Team:j.team,Uptime:Math.floor(j.uptime/60)+' min','Free memory':Math.round(j.heap/1024)+' KB',Firmware:j.fw,Updates:j.upd};snd(!!j.playing);"
        "$('#st').innerHTML=Object.entries(m).map(([k,v])=>'<div>'+k+'</div><div>'+String(v).replace(/</g,'&lt;')+'</div>').join('')}).catch(()=>{})}"
        "var playing=false;function snd(p){playing=p;const b=$('#snd');b.textContent=p?'Stop sound':'Play sound';b.className=p?'danger':'alt'}"
        "function sndClick(){fetch(playing?'/stop':'/play',{method:'POST'}).then(r=>{if(playing)snd(false);else if(r.status==204)snd(true)})}"
@@ -212,6 +214,7 @@ static void handleSave() {
   else if (tz.length()) { int i = tz.toInt(); if (i >= 0 && i < TZ_COUNT) cfgCopy(c.tz, sizeof c.tz, TZ_OPTIONS[i].posix); }
   c.nextSecs = (uint16_t)constrain(server.arg("nexts").toInt(), 0, 1000);
   c.rankSecs = (uint16_t)constrain(server.arg("ranks").toInt(), 0, 1000);
+  c.newsSecs = (uint16_t)constrain(server.arg("newss").toInt(), 0, 1000);
   c.screenBright = (uint8_t)constrain(server.arg("screen").toInt(), 0, 255);
   if (server.hasArg("vol")) c.volume = (uint8_t)constrain(server.arg("vol").toInt(), 0, 100);
   c.ledOn = server.hasArg("ledon");
@@ -234,7 +237,7 @@ static void handleSave() {
   if (wifiChanged) {
     String p = pageHead("Restarting");
     p += "<h1>Restarting...</h1><p>The display is restarting to join <b>" + esc(c.ssid) + "</b>. "
-         "In about 20 seconds open <a href='http://" ND_HOSTNAME ".local'>http://" ND_HOSTNAME ".local</a> "
+         "In about 20 seconds open <a href='http://" DEVICE_HOSTNAME ".local'>http://" DEVICE_HOSTNAME ".local</a> "
          "(or the address shown on the display's screen).</p></main></body></html>";
     server.send(200, "text/html", p);
     rebootAt = millis() + 1500; if (!rebootAt) rebootAt = 1;
@@ -293,7 +296,7 @@ static void handleScan() {
 
 static void handleLogPage() {
   if (!authed()) return;
-  String p = pageHead("ND Display log");
+  String p = pageHead("NCAA Football Display log");
   p += "<h1>Live <b>log</b></h1><p><a href=/>&larr; Settings</a></p><pre id=l></pre><script>"
        "let pos=0;const l=document.getElementById('l');"
        "async function poll(){try{const r=await fetch('/log.txt?since='+pos);pos=+r.headers.get('X-Next');"
@@ -324,7 +327,7 @@ static void handleUpdatePage() {
        "<form id=f><input type=file id=fw accept=.bin required>"
        "<p><button id=go>Upload and install</button></p></form>"
        "<progress id=pr value=0 max=100 style='width:100%;display:none'></progress><p id=msg></p>"
-       "<p><small>Want a backup first? <a href=/firmware.bin download=nd-display-firmware.bin>Download the firmware running now</a>.</small></p></section>";
+       "<p><small>Want a backup first? <a href=/firmware.bin download=football-display-firmware.bin>Download the firmware running now</a>.</small></p></section>";
   p += R"JS(<script>
 const $=s=>document.querySelector(s);
 function wait(){let n=0;const t=setInterval(()=>{n++;fetch('/status',{cache:'no-store'}).then(r=>{if(r.ok&&n>5){clearInterval(t);location.href='/'}}).catch(()=>{})},3000)}
@@ -351,7 +354,7 @@ static void handleFirmwareDownload() {
   uint8_t* buf = (uint8_t*)malloc(4096);
   if (!buf) { server.send(500, "text/plain", "Out of memory"); return; }
   nlogf("[web] firmware download (%u bytes)\n", (unsigned)size);
-  server.sendHeader("Content-Disposition", "attachment; filename=\"nd-display-firmware.bin\"");
+  server.sendHeader("Content-Disposition", "attachment; filename=\"football-display-firmware.bin\"");
   server.setContentLength(size);
   server.send(200, "application/octet-stream", "");
   auto& cl = server.client();
@@ -486,12 +489,12 @@ static void startServer() {
 // Call once the board has joined the home Wi-Fi: wireless (OTA) uploads and the nd-display.local name.
 static void startServices() {
   if (servicesReady) return;
-  ArduinoOTA.setHostname(ND_HOSTNAME);
+  ArduinoOTA.setHostname(DEVICE_HOSTNAME);
   if (cfg.adminPass[0]) ArduinoOTA.setPassword(cfg.adminPass);
   ArduinoOTA.onStart([]() { otaBusy = true; nlogln("[ota] update starting"); });
   ArduinoOTA.onEnd([]() { nlogln("[ota] update finished"); });
   ArduinoOTA.onError([](ota_error_t e) { otaBusy = false; nlogf("[ota] error %u\n", (unsigned)e); });
-  ArduinoOTA.begin();                                  // also starts mDNS as ND_HOSTNAME.local
+  ArduinoOTA.begin();                                  // also starts mDNS as DEVICE_HOSTNAME.local
   MDNS.addService("http", "tcp", 80);
   servicesReady = true;
 }

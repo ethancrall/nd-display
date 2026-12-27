@@ -121,6 +121,32 @@ int main() {
   // empty next-season schedule -> no game
   deserializeJson(s1, R"({"events":[]})"); Picks N; pickAll(s1.as<JsonVariantConst>(), N); CHECK(!N.nextPre.valid());
 
+  // ---- team news: specific stories first, roundups only backfill (shapes from the real 2026-12-26 feed)
+  {
+    std::string big = "[";
+    for (int i = 1; i <= 50; i++) { big += "{\"type\":\"team\",\"teamId\":" + std::to_string(100 + i) + "}"; big += ","; }
+    big += "{\"type\":\"team\",\"teamId\":87}]";
+    std::string js = std::string("{\"articles\":[")
+      + "{\"headline\":\"2026 CFP, bowl game picks: We predicted every game\",\"description\":\"Roundup.\",\"published\":\"2026-12-26T14:00:00Z\",\"categories\":" + big + "},"
+      + "{\"headline\":\"Betting lines for the CFP quarterfinals: Georgia, Notre Dame overwhelming favorites\",\"description\":\"Odds \\u2014 and a \\u201cquote\\u201d.\",\"published\":\"2026-12-25T10:00:00Z\",\"categories\":[{\"type\":\"league\"},{\"type\":\"team\",\"teamId\":87},{\"type\":\"team\",\"teamId\":61},{\"type\":\"team\",\"teamId\":251}]},"
+      + "{\"headline\":\"Utah story\",\"description\":\"x\",\"published\":\"2026-12-26T10:00:00Z\",\"categories\":[{\"type\":\"team\",\"teamId\":254}]},"
+      + "{\"headline\":\"Old generic\",\"description\":\"x\",\"published\":\"2026-11-01T10:00:00Z\",\"categories\":" + big + "},"
+      + "{\"headline\":\"Notre Dame offense preview\",\"description\":\"Notre Dame\",\"published\":\"2026-12-20T10:00:00Z\",\"categories\":" + big + "}"
+      + "]}";
+    JsonDocument nj; deserializeJson(nj, js);
+    News N; time_t now = parseIso("2026-12-26T18:00Z");
+    CHECK(parseNews(nj.as<JsonVariantConst>(), "87", "Notre Dame", now, N));
+    CHECK(N.n == 3 && N.specific == 2);                                  // Utah story (not tagged) and old generic dropped
+    CHECK(strstr(N.it[0].headline, "Betting lines") && N.it[0].specific);  // newest specific first (12/25 beats 12/20)
+    CHECK(strstr(N.it[1].headline, "offense preview") && N.it[1].specific); // name in headline rescues a 51-team tag
+    CHECK(strstr(N.it[2].headline, "bowl game picks") && !N.it[2].specific);
+    CHECK(!strcmp(N.it[0].summary, "Odds - and a \"quote\"."));
+    CHECK(!parseNews(nj.as<JsonVariantConst>(), "999", "Nowhere", now, N));
+    char age[16]; fmtAge(now - 7200, now, age, sizeof age); CHECK(!strcmp(age, "2h"));
+    CHECK(containsWord("Georgia Tech wins", "Georgia") && !containsWord("Georgian tea", "Georgia"));
+    char cl[32]; asciiClean("Caf\xC3\xA9 \xE2\x80\x9CX\xE2\x80\x9D  \xF0\x9F\x8F\x88 ok", cl, sizeof cl); CHECK(!strcmp(cl, "Cafe \"X\" ok"));
+  }
+
   printf(fails ? "%d FAILED\n" : "extra tests passed\n", fails);
   return fails;
 }

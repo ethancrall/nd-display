@@ -196,7 +196,7 @@ inline bool seasonOngoing(int month, long today, int year, time_t now, time_t po
   }
   return false;
 }
-// Off-season preview: from one week before ND's first game until kickoff.
+// Off-season preview: from one week before the team's first game until kickoff.
 inline bool inPreviewWindow(time_t now, time_t firstStart) {
   return firstStart && now >= firstStart - 7 * 86400L && now < firstStart;
 }
@@ -205,6 +205,125 @@ inline time_t parsePostseasonEnd(JsonVariantConst j) {
   for (JsonVariantConst t : j["types"]["items"].as<JsonArrayConst>())
     if (toInt(t["id"]) == 3) return parseIso(t["endDate"] | (const char*)nullptr);
   return 0;
+}
+
+// ---------------------------------------------------------------- team news (ESPN news feed)
+// GET {site}/news?team={id}&limit=12 (VERIFIED 2026-12-26): articles[].{headline, description, published, categories[]}.
+// Each category with a "teamId" is a team the story is tagged with. ESPN tags a focused story with the 1-3 teams it is about,
+// but tags league-wide roundups (schedules, bowl picks) with every team in them, 50+ at a time.
+static const int NEWS_SHOWN = 3;                       // stories on the news screen
+struct NewsItem { char headline[112]; char summary[160]; time_t published = 0; bool specific = false; };
+struct News { NewsItem it[NEWS_SHOWN]; int n = 0; int specific = 0; };
+
+// The screen fonts are plain ASCII: turn curly quotes, dashes, ellipses and accented letters into ASCII, drop anything else,
+// and squeeze runs of spaces.
+inline void asciiClean(const char* in, char* out, size_t n) {
+  static const char LATIN1[] = "AAAAAAACEEEEIIIIDNOOOOO*OUUUUYTsaaaaaaaceeeeiiiidnooooo/ouuuuyty";   // U+00C0..U+00FF
+  size_t o = 0;
+  auto put = [&](char c) { if (o + 1 < n) out[o++] = c; };
+  for (const unsigned char* p = (const unsigned char*)(in ? in : ""); *p; ) {
+    unsigned char c = *p;
+    if (c < 0x80) {                                    // plain ASCII
+      if (c < 0x20) c = ' ';
+      if (c == ' ' && (o == 0 || out[o - 1] == ' ')) { p++; continue; }
+      put((char)c); p++;
+    } else if (c == 0xC2 && p[1] == 0xA0) { if (o && out[o - 1] != ' ') put(' '); p += 2; }     // no-break space
+    else if (c == 0xC3 && p[1] >= 0x80 && p[1] <= 0xBF) { put(LATIN1[p[1] - 0x80]); p += 2; }
+    else if (c == 0xE2 && p[1] == 0x80) {
+      switch (p[2]) {
+        case 0x98: case 0x99: put('\''); break;                       // ' '
+        case 0x9C: case 0x9D: put('"'); break;                        // " "
+        case 0x93: case 0x94: put('-'); break;                        // en / em dash
+        case 0xA6: put('.'); put('.'); put('.'); break;               // ellipsis
+        case 0xA2: put('-'); break;                                   // bullet
+        default: break;
+      }
+      p += 3;
+    } else { p++; while ((*p & 0xC0) == 0x80) p++; }                 // any other multi-byte character: skip it whole
+  }
+  while (o > 0 && out[o - 1] == ' ') o--;
+  out[o < n ? o : n - 1] = 0;
+}
+
+// Whole-word, case-insensitive match ("Georgia" is not found in "Georgian", but is in "Georgia Tech": the caller also
+// requires the story to be tagged with the team).
+inline bool containsWord(const char* hay, const char* needle) {
+  if (!hay || !needle || !needle[0]) return false;
+  const size_t n = strlen(needle);
+  for (const char* p = hay; *p; p++) {
+    if (p > hay && isalnum((unsigned char)p[-1])) continue;
+    size_t i = 0;
+    while (i < n && p[i] && tolower((unsigned char)p[i]) == tolower((unsigned char)needle[i])) i++;
+    if (i == n && !isalnum((unsigned char)p[n])) return true;
+  }
+  return false;
+}
+
+// "now", "12m", "3h", "2d", "3w"
+inline void fmtAge(time_t published, time_t now, char* out, size_t n) {
+  out[0] = 0;
+  if (!published || now < published - 60) return;
+  const long s = (long)(now - published);
+  if (s < 90) snprintf(out, n, "now");
+  else if (s < 3600) snprintf(out, n, "%ldm", s / 60);
+  else if (s < 86400) snprintf(out, n, "%ldh", s / 3600);
+  else if (s < 14 * 86400L) snprintf(out, n, "%ldd", s / 86400);
+  else snprintf(out, n, "%ldw", s / (7 * 86400L));
+}
+
+// Picks up to NEWS_SHOWN stories for `teamId`. A story qualifies only if it is tagged with that team. It is TEAM-SPECIFIC when
+//   (1) the team's name is in the headline, or
+//   (2) it is tagged with 3 teams or fewer (a game preview or recap: the team plus an opponent), or
+//   (3) the team's name is in the description and it is tagged with 12 teams or fewer (a roundup that really discusses the team).
+// Anything else (tagged with dozens of teams: schedules, bowl picks) is GENERIC. Team-specific stories come first, newest first;
+// generic ones only fill the slots that are left. Specific stories are kept for 45 days (they are rare in the off-season),
+// generic ones for 7 (a roundup is stale almost at once). `teamName` may be null (then rules 1 and 3 do not apply).
+inline bool parseNews(JsonVariantConst root, const char* teamId, const char* teamName, time_t now, News& out) {
+  out = News();
+  const int tid = teamId ? atoi(teamId) : 0;
+  if (tid <= 0) return false;
+  static NewsItem cand[16];
+  int nc = 0;
+  for (JsonVariantConst a : root["articles"].as<JsonArrayConst>()) {
+    if (nc >= 16) break;
+    const char* hl = a["headline"] | "";
+    if (!hl[0]) continue;
+    bool tagged = false; int seen[40], nseen = 0;
+    for (JsonVariantConst c : a["categories"].as<JsonArrayConst>()) {
+      const int t = toInt(c["teamId"], 0);
+      if (t <= 0) continue;
+      if (t == tid) tagged = true;
+      bool dup = false; for (int i = 0; i < nseen; i++) if (seen[i] == t) { dup = true; break; }
+      if (!dup && nseen < 40) seen[nseen++] = t;
+    }
+    if (!tagged) continue;
+    const char* desc = a["description"] | "";
+    const bool inHead = containsWord(hl, teamName), inDesc = containsWord(desc, teamName);
+    const bool specific = inHead || nseen <= 3 || (inDesc && nseen <= 12);
+    const time_t pub = parseIso(a["published"] | (const char*)nullptr);
+    if (pub && now - pub > (specific ? 45 : 7) * 86400L) continue;
+    NewsItem& it = cand[nc];
+    asciiClean(hl, it.headline, sizeof it.headline);
+    asciiClean(desc, it.summary, sizeof it.summary);
+    if (!strcmp(it.headline, it.summary)) it.summary[0] = 0;
+    it.published = pub; it.specific = specific;
+    bool dup = false; for (int i = 0; i < nc; i++) if (!strcmp(cand[i].headline, it.headline)) { dup = true; break; }
+    if (!dup && it.headline[0]) nc++;
+  }
+  bool used[16] = {};
+  while (out.n < NEWS_SHOWN) {                          // best remaining: specific before generic, then newest
+    int best = -1;
+    for (int i = 0; i < nc; i++) {
+      if (used[i]) continue;
+      if (best < 0 || (cand[i].specific && !cand[best].specific) ||
+          (cand[i].specific == cand[best].specific && cand[i].published > cand[best].published)) best = i;
+    }
+    if (best < 0) break;
+    used[best] = true;
+    out.it[out.n++] = cand[best];
+    if (cand[best].specific) out.specific++;
+  }
+  return out.n > 0;
 }
 
 }  // namespace espn
