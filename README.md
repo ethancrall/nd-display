@@ -39,7 +39,7 @@ Headlines from ESPN's news feed for your team, each with how long ago it was pos
 
 The news is downloaded at boot and then every 45 minutes (retried after 5 minutes if a download fails), never during a live game and never while an offseason photo is showing; the loading slideshow is paused during the download. If ESPN has no recent story for your team, the screen is skipped.
 
-**Which stories count as team-specific?** A story is only considered if ESPN tagged it with your team. It is *team-specific* when your team's name is in the headline, or it is tagged with three teams or fewer (a preview or recap: your team plus an opponent), or your team's name is in the summary and it is tagged with 12 teams or fewer. ESPN tags league-wide roundups (schedules, bowl picks) with every team they mention, often 50 or more, so those count as generic. Team-specific stories come first, newest first. Generic ones only fill empty slots, and are dropped after 7 days (team-specific after 45).
+**Which stories are shown?** Only stories ESPN tagged with your team, and never one that also carries another sport's tag (a baseball feature that mentions your team is not team news). ESPN marks real news items (injuries, transfers, arrests, announcements) as `HeadlineNews`; those come first, newest first. Next come features and analysis (`Story`) that name your team in the headline, or in the summary when tagged with 12 teams or fewer. Other stories only fill empty slots and are dropped after 7 days; the rest are kept for 45 days.
 
 ![News mockup](mockup/mockup_news.png)
 

@@ -306,7 +306,9 @@ static bool fetchNews() {
   filter["articles"][0]["headline"] = true;
   filter["articles"][0]["description"] = true;
   filter["articles"][0]["published"] = true;
+  filter["articles"][0]["type"] = true;
   filter["articles"][0]["categories"][0]["teamId"] = true;
+  filter["articles"][0]["categories"][0]["leagueId"] = true;
   snprintf(url, sizeof url, "%s/news?team=%s&limit=12", BASE, cfg.teamId);
   if (!getJson(url, doc, filter)) return false;
   const char* tn = teamNameFromId(cfg.teamId);

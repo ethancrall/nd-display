@@ -212,11 +212,10 @@ inline time_t parsePostseasonEnd(JsonVariantConst j) {
 // Each category with a "teamId" is a team the story is tagged with. ESPN tags a focused story with the 1-3 teams it is about,
 // but tags league-wide roundups (schedules, bowl picks) with every team in them, 50+ at a time.
 static const int NEWS_SHOWN = 3;                       // stories on the news screen
-struct NewsItem { char headline[112]; char summary[160]; time_t published = 0; bool specific = false; };
+// tier: 0 = ESPN "HeadlineNews" (an actual news item), 1 = a feature/analysis ("Story") that is about the team, 2 = any other story
+struct NewsItem { char headline[112]; char summary[160]; time_t published = 0; bool specific = false; uint8_t tier = 2; };
 struct News { NewsItem it[NEWS_SHOWN]; int n = 0; int specific = 0; };
 
-// The screen fonts are plain ASCII: turn curly quotes, dashes, ellipses and accented letters into ASCII, drop anything else,
-// and squeeze runs of spaces.
 inline void asciiClean(const char* in, char* out, size_t n) {
   static const char LATIN1[] = "AAAAAAACEEEEIIIIDNOOOOO*OUUUUYTsaaaaaaaceeeeiiiidnooooo/ouuuuyty";   // U+00C0..U+00FF
   size_t o = 0;
@@ -271,13 +270,15 @@ inline void fmtAge(time_t published, time_t now, char* out, size_t n) {
   else snprintf(out, n, "%ldw", s / (7 * 86400L));
 }
 
-// Picks up to NEWS_SHOWN stories for `teamId`. A story qualifies only if it is tagged with that team. It is TEAM-SPECIFIC when
-//   (1) the team's name is in the headline, or
-//   (2) it is tagged with 3 teams or fewer (a game preview or recap: the team plus an opponent), or
-//   (3) the team's name is in the description and it is tagged with 12 teams or fewer (a roundup that really discusses the team).
-// Anything else (tagged with dozens of teams: schedules, bowl picks) is GENERIC. Team-specific stories come first, newest first;
-// generic ones only fill the slots that are left. Specific stories are kept for 45 days (they are rare in the off-season),
-// generic ones for 7 (a roundup is stale almost at once). `teamName` may be null (then rules 1 and 3 do not apply).
+// Picks up to NEWS_SHOWN stories for `teamId`. VERIFIED against the real feed (2026-12-30): each article has "type" ("HeadlineNews" =
+// news items such as injuries, transfers and arrests; "Story" = everything else, features and roundups included) and
+// categories[] with team tags, league tags ("leagueId": 23 = college football; features about baseball, the NFL or betting carry
+// another league) and topic/contributor tags.
+// A story qualifies only if ESPN tagged it with the team, it has no other league's tag (a baseball feature that mentions the team
+// is not team news), and it is not a roundup tagged with more than 12 teams unless the team's name is in its headline.
+// Ranking: tier 0 (HeadlineNews) first, then tier 1 (a Story whose headline names the team, or whose summary does and is tagged
+// with 12 teams or fewer), then tier 2 (any other Story, only to fill empty slots). Newest first within a tier. HeadlineNews and
+// tier-1 stories are kept for 45 days (rare in the off-season), tier-2 for 7. `teamName` may be null (then only tiers 0 and 2 occur).
 inline bool parseNews(JsonVariantConst root, const char* teamId, const char* teamName, time_t now, News& out) {
   out = News();
   const int tid = teamId ? atoi(teamId) : 0;
@@ -288,35 +289,39 @@ inline bool parseNews(JsonVariantConst root, const char* teamId, const char* tea
     if (nc >= 16) break;
     const char* hl = a["headline"] | "";
     if (!hl[0]) continue;
-    bool tagged = false; int seen[40], nseen = 0;
+    bool tagged = false, foreign = false; int seen[40], nseen = 0;
     for (JsonVariantConst c : a["categories"].as<JsonArrayConst>()) {
+      const int lg = toInt(c["leagueId"], 0);
+      if (lg > 0 && lg != 23) foreign = true;
       const int t = toInt(c["teamId"], 0);
       if (t <= 0) continue;
       if (t == tid) tagged = true;
       bool dup = false; for (int i = 0; i < nseen; i++) if (seen[i] == t) { dup = true; break; }
       if (!dup && nseen < 40) seen[nseen++] = t;
     }
-    if (!tagged) continue;
+    if (!tagged || foreign) continue;
     const char* desc = a["description"] | "";
+    const bool isNews = !strcmp(a["type"] | "", "HeadlineNews");
     const bool inHead = containsWord(hl, teamName), inDesc = containsWord(desc, teamName);
-    const bool specific = inHead || nseen <= 3 || (inDesc && nseen <= 12);
+    uint8_t tier = 2;
+    if (isNews && nseen <= 12) tier = 0;
+    else if (inHead || (inDesc && nseen <= 12)) tier = 1;
     const time_t pub = parseIso(a["published"] | (const char*)nullptr);
-    if (pub && now - pub > (specific ? 45 : 7) * 86400L) continue;
+    if (pub && now - pub > (tier < 2 ? 45 : 7) * 86400L) continue;
     NewsItem& it = cand[nc];
     asciiClean(hl, it.headline, sizeof it.headline);
     asciiClean(desc, it.summary, sizeof it.summary);
     if (!strcmp(it.headline, it.summary)) it.summary[0] = 0;
-    it.published = pub; it.specific = specific;
+    it.published = pub; it.tier = tier; it.specific = tier < 2;
     bool dup = false; for (int i = 0; i < nc; i++) if (!strcmp(cand[i].headline, it.headline)) { dup = true; break; }
     if (!dup && it.headline[0]) nc++;
   }
   bool used[16] = {};
-  while (out.n < NEWS_SHOWN) {                          // best remaining: specific before generic, then newest
+  while (out.n < NEWS_SHOWN) {                          // best remaining: lowest tier, then newest
     int best = -1;
     for (int i = 0; i < nc; i++) {
       if (used[i]) continue;
-      if (best < 0 || (cand[i].specific && !cand[best].specific) ||
-          (cand[i].specific == cand[best].specific && cand[i].published > cand[best].published)) best = i;
+      if (best < 0 || cand[i].tier < cand[best].tier || (cand[i].tier == cand[best].tier && cand[i].published > cand[best].published)) best = i;
     }
     if (best < 0) break;
     used[best] = true;

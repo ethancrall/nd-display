@@ -147,6 +147,30 @@ int main() {
     char cl[32]; asciiClean("Caf\xC3\xA9 \xE2\x80\x9CX\xE2\x80\x9D  \xF0\x9F\x8F\x88 ok", cl, sizeof cl); CHECK(!strcmp(cl, "Cafe \"X\" ok"));
   }
 
+  // ---- real feed shapes (2026-12-30): HeadlineNews first; a baseball feature tagged ND must never show
+  {
+    const char* js = "{\"articles\":["
+      "{\"type\":\"Story\",\"headline\":\"The cities in which I've loved you\",\"description\":\"UFOs, Touchdown Jesus and ghosts in the outfield.\",\"published\":\"2026-12-30T22:29:22Z\","
+        "\"categories\":[{\"type\":\"league\",\"leagueId\":10},{\"type\":\"league\",\"leagueId\":23},{\"type\":\"team\",\"teamId\":87},{\"type\":\"team\",\"teamId\":275}]},"
+      "{\"type\":\"Story\",\"headline\":\"What Notre Dame is doing to counteract the playoff layoff\",\"description\":\"Coaches offer advice.\",\"published\":\"2026-12-28T12:55:24Z\","
+        "\"categories\":[{\"type\":\"league\",\"leagueId\":23},{\"type\":\"team\",\"teamId\":87}]},"
+      "{\"type\":\"HeadlineNews\",\"headline\":\"Sources: Kentucky QB expected to enter portal\",\"description\":\"Kentucky QB is expected to enter the portal.\",\"published\":\"2026-12-30T18:39:17Z\","
+        "\"categories\":[{\"type\":\"league\",\"leagueId\":23},{\"type\":\"team\",\"teamId\":96},{\"type\":\"team\",\"teamId\":87}]},"
+      "{\"type\":\"HeadlineNews\",\"headline\":\"Backup WR available for CFP\",\"description\":\"x\",\"published\":\"2026-12-30T16:15:09Z\","
+        "\"categories\":[{\"type\":\"league\",\"leagueId\":23},{\"type\":\"team\",\"teamId\":87}]},"
+      "{\"type\":\"Story\",\"headline\":\"2026 CFP, bowl game picks\",\"description\":\"Roundup.\",\"published\":\"2026-12-30T23:51:55Z\",\"categories\":[{\"type\":\"league\",\"leagueId\":23},{\"type\":\"team\",\"teamId\":87}]}"
+      "]}";
+    JsonDocument nj; deserializeJson(nj, js);
+    News N; const time_t now = parseIso("2026-12-31T00:30Z");
+    CHECK(parseNews(nj.as<JsonVariantConst>(), "87", "Notre Dame", now, N));
+    CHECK(N.n == 3 && N.specific == 3);
+    CHECK(strstr(N.it[0].headline, "Kentucky") && N.it[0].tier == 0);            // newest HeadlineNews first
+    CHECK(strstr(N.it[1].headline, "Backup WR") && N.it[1].tier == 0);
+    CHECK(strstr(N.it[2].headline, "playoff layoff") && N.it[2].tier == 1);      // then a Story that names the team
+    for (int i = 0; i < N.n; i++) CHECK(!strstr(N.it[i].headline, "cities"));    // MLB-tagged feature: never shown
+    CHECK(!strstr(N.it[2].headline, "bowl game picks"));
+  }
+
   printf(fails ? "%d FAILED\n" : "extra tests passed\n", fails);
   return fails;
 }
