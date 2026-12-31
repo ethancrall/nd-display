@@ -147,7 +147,9 @@ static void handleRoot() {
   p += "<input name=tzc style='margin-top:6px' value=\""; p += esc(cfg.tz); p += "\"></label>";
   p += "<label><span>Next game screen (seconds)</span><input type=number name=nexts min=3 max=300 value="; p += cfg.nextSecs; p += "></label>";
   p += "<label><span>Rankings screen (seconds)</span><input type=number name=ranks min=3 max=300 value="; p += cfg.rankSecs; p += "></label>";
-  p += "<label><span>News screen (seconds)</span><input type=number name=newss min=3 max=300 value="; p += cfg.newsSecs; p += "></label></section>";
+  p += "<label><span>News screen (seconds)</span><input type=number name=newss min=3 max=300 value="; p += cfg.newsSecs; p += "></label>";
+  p += "<label><span>Broadcast delay (seconds)</span><input type=number name=delay min=0 max=60 value="; p += cfg.delaySecs;
+  p += "><small>Live scores, lights and the fight song are held back this long, so they match a TV or streaming broadcast that runs behind. 0 = as soon as ESPN reports it. A change applies from the next update.</small></label></section>";
 
   p += "<section><h2>Wi-Fi</h2><label><span>Network name</span><input name=ssid id=ssid autocapitalize=off value=\"";
   p += esc(cfg.ssid); p += "\"></label><div class=row><button type=button class=alt onclick=scan()>Scan for networks</button>"
@@ -215,6 +217,7 @@ static void handleSave() {
   c.nextSecs = (uint16_t)constrain(server.arg("nexts").toInt(), 0, 1000);
   c.rankSecs = (uint16_t)constrain(server.arg("ranks").toInt(), 0, 1000);
   c.newsSecs = (uint16_t)constrain(server.arg("newss").toInt(), 0, 1000);
+  if (server.hasArg("delay")) c.delaySecs = (uint8_t)constrain(server.arg("delay").toInt(), 0, 60);
   c.screenBright = (uint8_t)constrain(server.arg("screen").toInt(), 0, 255);
   if (server.hasArg("vol")) c.volume = (uint8_t)constrain(server.arg("vol").toInt(), 0, 100);
   c.ledOn = server.hasArg("ledon");

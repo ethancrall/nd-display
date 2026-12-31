@@ -68,6 +68,7 @@ struct Config {
   uint8_t  ledR2, ledG2, ledB2;               // secondary colour
   uint16_t ledCount;
   uint8_t  ledGroup;                         // how many LEDs in a row share one colour in the alternating pattern
+  uint8_t  delaySecs;                        // 0-60: hold live updates (score, lights, sound) back to match a delayed TV broadcast
 
   Config() { defaults(); }
 
@@ -85,6 +86,7 @@ struct Config {
     ledR2 = 0xC9; ledG2 = 0x97; ledB2 = 0x00;   // secondary: Notre Dame gold #C99700 (default)
     ledCount = 33;
     ledGroup = 3;
+    delaySecs = 10;
   }
 
   static uint16_t clampU(uint16_t v, uint16_t lo, uint16_t hi) { return v < lo ? lo : v > hi ? hi : v; }
@@ -101,6 +103,7 @@ struct Config {
     nextSecs = clampU(nextSecs, 3, 300);
     rankSecs = clampU(rankSecs, 3, 300);
     newsSecs = clampU(newsSecs, 3, 300);
+    if (delaySecs > 60) delaySecs = 60;
     ledCount = clampU(ledCount, 1, LED_MAX);
     ledGroup = (uint8_t)clampU(ledGroup, 1, 50);
     if (volume > 100) volume = 100;
@@ -143,6 +146,7 @@ struct Config {
     ledR2 = p.getUChar("ledr2", ledR2); ledG2 = p.getUChar("ledg2", ledG2); ledB2 = p.getUChar("ledb2", ledB2);
     ledCount = p.getUShort("lcount", ledCount);
     ledGroup = p.getUChar("lgroup", ledGroup);
+    delaySecs = p.getUChar("delay", delaySecs);
     p.end();
     sanitize();
   }
@@ -162,7 +166,7 @@ struct Config {
     p.putUChar("ledr", ledR); p.putUChar("ledg", ledG); p.putUChar("ledb", ledB);
     p.putUChar("ledr2", ledR2); p.putUChar("ledg2", ledG2); p.putUChar("ledb2", ledB2);
     p.putUShort("lcount", ledCount);
-    p.putUChar("lgroup", ledGroup);
+    p.putUChar("lgroup", ledGroup); p.putUChar("delay", delaySecs);
     p.end();
   }
 

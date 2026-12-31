@@ -359,6 +359,28 @@ static void checkScore(const espn::GameState& g) {
   lastTeamScore = t->score;
 }
 
+// ---- Broadcast delay. A TV or streaming broadcast runs several seconds behind ESPN's data, so a live result (score, lights, song)
+// is queued when it is fetched and shown cfg.delaySecs later. snapTick() applies the queue from loop().
+struct Snap { uint32_t at; bool final; espn::GameState g; };
+static const int SNAPS = 8;                      // 60 s of delay at one poll per 15 s needs 5; the oldest is dropped when full
+static Snap snaps[SNAPS]; static int snapHead = 0, snapN = 0;
+static void snapClear() { snapN = 0; }
+static void snapPush(const espn::GameState& g, bool fin) {
+  if (snapN > 0) { const Snap& l = snaps[(snapHead + snapN - 1) % SNAPS]; if (l.final && fin && !strcmp(l.g.eventId, g.eventId)) return; }
+  if (snapN == SNAPS) { snapHead = (snapHead + 1) % SNAPS; snapN--; }
+  snaps[(snapHead + snapN) % SNAPS] = Snap{millis(), fin, g}; snapN++;
+}
+static void render();
+static void snapTick() {
+  bool changed = false;
+  while (snapN > 0 && (int32_t)(millis() - snaps[snapHead].at) >= (int32_t)(cfg.delaySecs * 1000UL)) {
+    const Snap& s = snaps[snapHead];
+    cur = s.g; checkScore(cur); mode = s.final ? Mode::Final : Mode::Live;
+    snapHead = (snapHead + 1) % SNAPS; snapN--; changed = true;
+  }
+  if (changed) render();
+}
+
 static void refresh() {
   const time_t now = time(nullptr);
   JsonDocument filter; buildFilter(filter);
@@ -368,15 +390,24 @@ static void refresh() {
   if (!P.live.valid()) fetchSchedule("?seasontype=3", P, filter);   // postseason list (failure is fine)
   nlogf("[refresh] live=%d next=%s last=%s\n", (int)P.live.valid(), P.nextPre.eventId, P.lastPost.eventId);
 
-  if (P.live.valid()) { cur = P.live; refreshLive(cur); checkScore(cur); mode = Mode::Live; return; }
+  if (P.live.valid()) {
+    refreshLive(P.live);
+    if (mode != Mode::Live || cfg.delaySecs == 0) { snapClear(); cur = P.live; checkScore(cur); mode = Mode::Live; }   // first look: no delay
+    else snapPush(P.live, false);                // already showing the game: hold this update back
+    return;
+  }
 
   if (P.lastPost.valid()) {
     const time_t end = finishTimeFor(P.lastPost);
     finalUntil = espn::finalShowUntil(end);
     nlogf("[refresh] last final %s@%s ended %ld; showing until %ld (now %ld)\n",
                   P.lastPost.away.abbr, P.lastPost.home.abbr, (long)end, (long)finalUntil, (long)now);
-    if (now < finalUntil) { cur = P.lastPost; checkScore(cur); mode = Mode::Final; return; }
+    if (now < finalUntil) {
+      if (mode == Mode::Live && cfg.delaySecs > 0) { snapPush(P.lastPost, true); return; }   // the last play is delayed like the rest
+      snapClear(); cur = P.lastPost; checkScore(cur); mode = Mode::Final; return;
+    }
   }
+  snapClear();
 
   nextGame = P.nextPre;
   const bool ongoing = seasonIsOngoing(now);
@@ -640,7 +671,7 @@ static void applyPending() {
   applyLeds();
   if (tz) { setenv("TZ", cfg.tz, 1); tzset(); }
   if (team) {                                   // different team: forget everything tied to the old one
-    mode = Mode::None; finishEvent[0] = 0; finishTime = 0; haveRanks = false; ranksAt = 0; haveNews = false; newsDue = true; newsAt = 0;
+    mode = Mode::None; finishEvent[0] = 0; finishTime = 0; haveRanks = false; ranksAt = 0; haveNews = false; newsDue = true; newsAt = 0; snapClear();
     teamFirst = espn::GameState(); teamCheckedDay = -1; previewPollFresh = false;
     forceRefresh = true;
     drawMessage("Loading game...");
@@ -732,6 +763,7 @@ void loop() {
     STAGE("loop: render");
     render();
   }
+  snapTick();
   // rotate NEXT GAME -> RANKINGS -> NEWS (durations from the settings page; empty slots are skipped)
   if (mode == Mode::Rotate || mode == Mode::RankOnly) {
     const int cur_ = effSlot();

@@ -19,6 +19,8 @@ Polled every 15 seconds while a game is in progress. Shows both teams with logos
 
 ![Live game mockup](mockup/mockup_live.png)
 
+**Broadcast delay.** TV and streaming broadcasts run several seconds behind ESPN's data, so the lights and fight song could fire before the touchdown is on your TV. Live updates (score, lights, sound) are therefore held back by the "Broadcast delay" setting, 10 seconds by default (0 to 60). The display checks ESPN every 15 seconds, so how closely it lines up varies by a few seconds; adjust the delay until it matches your broadcast.
+
 ### Final score
 After a game ends, the final score stays up until the later of the end of that day and three hours after the game finished, then the display moves on.
 
@@ -96,7 +98,7 @@ Brightness and volume sliders apply immediately. Other changes apply when you pr
 If the board has no Wi-Fi saved, or cannot join the saved network, it starts its own network called **ND-Display-Setup**. Join it from a phone and the setup page opens, where you pick a network and enter the password.
 
 ### Automatic updates, alerts and recovery
-- **Self-update from GitHub Releases.** About 3 minutes after boot and then every 6 hours, the board checks the latest release of your repo. If its version is higher, it downloads `firmware.bin`, verifies the SHA-256 checksum **before** activating it, and restarts. It never starts an automatic update during a live game or while the sound is playing.
+- **Self-update from GitHub Releases.** About 1 minute after boot and then every hour, the board checks the latest release of your repo. If its version is higher, it downloads `firmware.bin`, verifies the SHA-256 checksum **before** activating it, and restarts. It never starts an automatic update during a live game or while the sound is playing.
 - **Rollback.** A newly installed version has to stay running for 3 minutes. If it restarts 5 times before that, the board boots the previous firmware again and skips that version from then on.
 - **Phone alerts (optional).** If you set an ntfy topic, the board sends a short message through [ntfy.sh](https://ntfy.sh) on every boot (with the reset reason: power on, crash, watchdog, brownout), after an update and after a rollback.
 - **Self-heal.** If no ESPN data has loaded for 6 hours, the board restarts itself.
@@ -229,7 +231,7 @@ The version number lives in `src/version.h` as `FW_VERSION "X.Y.Z"`. The board o
 1. Make your change and test it.
 2. Bump `FW_VERSION` in `src/version.h` (for example `"1.0.1"`).
 3. Run `tools/release.sh`. It builds the `release` environment (no secrets compiled in), computes the SHA-256, and publishes a GitHub Release `vX.Y.Z` with `firmware.bin` and `version.txt`. It refuses to publish if the tag already exists or if your Wi-Fi password turns up inside the binary.
-4. Boards pick it up within about 6 hours, or immediately with "Check for updates now" on the settings page.
+4. Boards pick it up within about an hour, or immediately with "Check for updates now" on the settings page.
 
 Notes:
 - The release is built on your machine, not in CI, because the build needs the generated media files that are not in the repo.

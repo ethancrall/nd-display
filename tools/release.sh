@@ -37,4 +37,4 @@ if [ -n "$(git status --porcelain --untracked-files=no 2>/dev/null)" ] || [ -n "
 fi
 echo "Release notes for v$BUILD:"; echo "$NOTES"
 gh release create "v$BUILD" dist/firmware.bin dist/version.txt --repo "$REPO" --title "v$BUILD" --notes "$NOTES" --latest
-echo "Published v$BUILD. The display picks it up within about 6 hours (or use 'Check for updates now' on its settings page)."
+echo "Published v$BUILD. The display picks it up within about an hour (or use 'Check for updates now' on its settings page)."

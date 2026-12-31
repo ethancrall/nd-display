@@ -1,7 +1,7 @@
 // updater.h - self-updates from GitHub Releases, remote alerts via ntfy.sh, and automatic rollback.
 //
 // (Repo and topic are saved settings: they come from secrets.h on a USB flash and are kept by release builds.)
-// Update: every 6 h (first check ~3 min after boot) the display downloads
+// Update: every hour (first check 1 min after boot) the display downloads
 //   https://github.com/<UPDATE_REPO>/releases/latest/download/version.txt     ("<version> <sha256 of firmware.bin>")
 // and, if that version ("1.2.3") is higher than FW_VERSION, downloads firmware.bin from the same place, checks the SHA-256 BEFORE it
 // activates the new image, then restarts. Never installs while ND is playing or while the speaker is on.
@@ -237,7 +237,7 @@ static void tick(bool busy, bool clockIsSet) {
   static uint32_t nextCheck = 0; static bool booted = false, proven = false;
   if (!clockIsSet || WiFi.status() != WL_CONNECTED) return;
   if (!booted) {
-    booted = true; nextCheck = millis() + 180000UL;
+    booted = true; nextCheck = millis() + 60000UL;
     String m = String("Reason: ") + bootReason + "\nFirmware " + FW_VERSION + "\n" + WiFi.SSID() + "  " + WiFi.localIP().toString();
     if (hangStage[0]) m += String("\nPrevious run hung at: ") + hangStage;
     notify("ND display started", m);
@@ -250,7 +250,7 @@ static void tick(bool busy, bool clockIsSet) {
   }
   const bool manual = wantCheck;
   if (!manual && (!cfg.autoUpdate || !cfg.updateRepo[0] || busy || (int32_t)(millis() - nextCheck) < 0)) return;
-  wantCheck = false; nextCheck = millis() + 6UL * 3600UL * 1000UL;
+  wantCheck = false; nextCheck = millis() + 3600UL * 1000UL;
   checkAndInstall();
 }
 
